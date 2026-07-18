@@ -1,0 +1,92 @@
+import os
+import sys
+import unittest
+import pandas as pd
+import numpy as np
+from fastapi.testclient import TestClient
+
+# Adjust path to import backend modules
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from app.main import app
+from app.services import cleaning, ml
+
+class TestAnalyticsPlatform(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        # Create a mock CSV dataset (15 rows to satisfy AutoML limits)
+        self.test_csv_path = "test_dataset.csv"
+        df = pd.DataFrame({
+            "Age": [25, 30, np.nan, 35, 40, 25, 45, 50, 150, 55, 30, 32, 28, 41, 48], 
+            "Salary": [50000, 60000, 55000, 65000, 70000, 50000, 75000, 80000, 85000, 90000, 62000, 68000, 58000, 72000, 81000],
+            "City": ["New York", "Chicago", "New York", "Chicago", "Dallas", "New York", "Dallas", "Chicago", "New York", "Dallas", "New York", "Chicago", "Dallas", "New York", "Chicago"],
+            "Date": ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05", "2026-01-01", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10", "2026-01-11", "2026-01-12", "2026-01-13", "2026-01-14", "2026-01-15"]
+        })
+        df.to_csv(self.test_csv_path, index=False)
+
+    def tearDown(self):
+        # Clean up temporary test files
+        if os.path.exists(self.test_csv_path):
+            os.remove(self.test_csv_path)
+        clean_path = "test_dataset_cleaned.csv"
+        if os.path.exists(clean_path):
+            os.remove(clean_path)
+        # Clean up joblib models if any
+        for f in os.listdir("."):
+            if f.endswith(".joblib") or f.startswith("model_"):
+                try:
+                    os.remove(f)
+                except Exception:
+                    pass
+
+    def test_health_check(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "online")
+
+    def test_cleaning_service(self):
+        # Test cleaning logic
+        report = cleaning.clean_dataset(
+            filepath=self.test_csv_path,
+            file_type="csv",
+            impute_method="mean",
+            remove_duplicates=True,
+            remove_outliers=True,
+            detect_types=True
+        )
+        
+        # Verify duplicate row was removed (index 5)
+        self.assertEqual(report["stats_after"]["rows"], 14)
+        # Verify missing value was imputed
+        self.assertEqual(report["stats_after"]["missing_cells"], 0)
+        # Verify Age outlier 150 capped
+        df_after = pd.read_csv(report["clean_filepath"])
+        self.assertLess(df_after["Age"].max(), 100)
+
+    def test_automl_service(self):
+        # Clean the dataset first to prepare valid ML features
+        report = cleaning.clean_dataset(
+            filepath=self.test_csv_path,
+            file_type="csv",
+            impute_method="mean",
+            remove_duplicates=True,
+            remove_outliers=True,
+            detect_types=True
+        )
+        
+        # Train regression predicting Salary based on Age
+        res = ml.train_automl(
+            filepath=report["clean_filepath"],
+            file_type="csv",
+            target_column="Salary",
+            task_type="regression",
+            features=["Age"],
+            split_ratio=0.2
+        )
+        
+        self.assertTrue(res["success"])
+        self.assertIn("best_model", res)
+        self.assertGreater(len(res["metrics"]), 0)
+
+if __name__ == "__main__":
+    unittest.main()
