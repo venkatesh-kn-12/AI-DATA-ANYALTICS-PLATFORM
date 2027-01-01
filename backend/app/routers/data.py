@@ -7,24 +7,12 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app import models, schemas, auth
-from app.config import settings
+from app.services.storage import save_upload
 from app.services import cleaning, analysis, visualization, insights, chat, report
 
 router = APIRouter(prefix="/data", tags=["Data Processing & Insights"])
 
-def get_user_api_keys(db: Session, user_id: int) -> dict:
-    settings_list = db.query(models.SystemSetting).filter(models.SystemSetting.user_id == user_id).all()
-    keys = {s.key: s.value for s in settings_list}
-    if not keys.get("gemini_api_key") and settings.GEMINI_API_KEY:
-        keys["gemini_api_key"] = settings.GEMINI_API_KEY
-    if not keys.get("openai_api_key") and settings.OPENAI_API_KEY:
-        keys["openai_api_key"] = settings.OPENAI_API_KEY
-    # AIML API — OpenAI-compatible; treat as openai_api_key with a custom base URL
-    if not keys.get("aimlapi_key") and settings.AIMLAPI_KEY:
-        keys["aimlapi_key"] = settings.AIMLAPI_KEY
-    if not keys.get("aimlapi_base_url"):
-        keys["aimlapi_base_url"] = settings.AIMLAPI_BASE_URL
-    return keys
+from app.routers.auth import get_user_api_keys
 
 @router.post("/upload", response_model=schemas.UploadedFileOut)
 def upload_file(
@@ -32,20 +20,9 @@ def upload_file(
     current_user: models.User = Depends(auth.get_current_user),
     db: Session = Depends(get_db)
 ):
-    # Validate file extensions
-    ext = os.path.splitext(file.filename)[1].lower()
-    allowed_exts = {".csv", ".xlsx", ".json", ".pdf", ".png", ".jpg", ".jpeg", ".webp"}
-    if ext not in allowed_exts:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported file format. Supported formats: CSV, Excel, JSON, PDF, Images."
-        )
+    filepath, filename = save_upload(file, current_user.id, {".csv", ".xlsx", ".json", ".pdf", ".png", ".jpg", ".jpeg", ".webp"})
+    ext = os.path.splitext(filename)[1].lower()
 
-    # Save file
-    filepath = os.path.join(settings.UPLOAD_DIR, f"{current_user.id}_{int(pd.Timestamp.now().timestamp())}_{file.filename}")
-    with open(filepath, "wb") as buffer:
-        buffer.write(file.file.read())
-        
     # Get mapping of file type
     file_type = "csv" if ext == ".csv" else "xlsx" if ext == ".xlsx" else "json" if ext == ".json" else "pdf" if ext == ".pdf" else "image"
     
@@ -65,10 +42,11 @@ def upload_file(
             metadata_json = json.dumps(meta)
         except Exception as e:
             # Fallback if parsing fails on initial upload
-            metadata_json = json.dumps({"error": f"Failed parsing metadata: {str(e)}"})
+            os.remove(filepath)
+            raise HTTPException(400, "Unable to parse tabular dataset")
 
     db_file = models.UploadedFile(
-        filename=file.filename,
+        filename=filename,
         filepath=filepath,
         file_type=file_type,
         metadata_json=metadata_json,
@@ -78,7 +56,7 @@ def upload_file(
     db.commit()
     db.refresh(db_file)
     
-    auth.log_activity(db, current_user.id, f"upload_file: {file.filename}")
+    auth.log_activity(db, current_user.id, f"upload_file: {filename}")
     return db_file
 
 @router.get("/files", response_model=list[schemas.UploadedFileOut])
@@ -159,7 +137,7 @@ def get_file_preview(
             "total_rows": len(df)
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to read file preview: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to read file preview")
 
 @router.post("/clean")
 def clean_data(
@@ -204,7 +182,7 @@ def clean_data(
         auth.log_activity(db, current_user.id, f"clean_file: {db_file.filename}")
         return report_data
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Data cleaning failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Data cleaning failed")
 
 @router.get("/files/{file_id}/analyze")
 def run_analysis(
@@ -225,7 +203,7 @@ def run_analysis(
         analysis_data = analysis.analyze_dataset(path, db_file.file_type, target_column)
         return analysis_data
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Analysis failed")
 
 @router.get("/files/{file_id}/charts")
 def get_charts(
@@ -245,7 +223,7 @@ def get_charts(
         charts = visualization.recommend_charts(path, db_file.file_type)
         return charts
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Chart recommendation failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Chart recommendation failed")
 
 @router.get("/files/{file_id}/insights")
 def get_insights(
@@ -267,7 +245,7 @@ def get_insights(
         ins = insights.generate_insights(path, db_file.file_type, api_keys)
         return {"insights": ins}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Insights generation failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Insights generation failed")
 
 @router.post("/chat")
 def chat_with_data(
@@ -339,7 +317,7 @@ def export_report(
             media_type="application/pdf"
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Report export failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Report export failed")
 
 @router.get("/reports", response_model=list[schemas.ReportOut])
 def get_reports(
@@ -390,7 +368,7 @@ def revert_file(
             }
             metadata_json = json.dumps(meta)
         except Exception as e:
-            metadata_json = json.dumps({"error": f"Failed parsing metadata: {str(e)}"})
+            metadata_json = json.dumps({"error": "Failed parsing metadata"})
             
     db_file.metadata_json = metadata_json
     db.commit()

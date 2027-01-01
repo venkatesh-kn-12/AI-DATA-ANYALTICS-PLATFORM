@@ -7,14 +7,7 @@ from app.services import document, image
 
 router = APIRouter(prefix="/media", tags=["Media Analytics (PDFs & Images)"])
 
-def get_user_api_keys(db: Session, user_id: int) -> dict:
-    settings_list = db.query(models.SystemSetting).filter(models.SystemSetting.user_id == user_id).all()
-    keys = {s.key: s.value for s in settings_list}
-    if not keys.get("gemini_api_key") and settings.GEMINI_API_KEY:
-        keys["gemini_api_key"] = settings.GEMINI_API_KEY
-    if not keys.get("openai_api_key") and settings.OPENAI_API_KEY:
-        keys["openai_api_key"] = settings.OPENAI_API_KEY
-    return keys
+from app.routers.auth import get_user_api_keys
 
 @router.get("/document/{file_id}/summarize")
 def summarize_document(
@@ -39,7 +32,7 @@ def summarize_document(
         auth.log_activity(db, current_user.id, f"summarize_document: {db_file.filename}")
         return res
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Document analysis failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Document analysis failed")
 
 @router.get("/image/{file_id}/ocr")
 def ocr_image(
@@ -64,4 +57,4 @@ def ocr_image(
         auth.log_activity(db, current_user.id, f"ocr_image: {db_file.filename}")
         return res
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Image analysis failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Image analysis failed")

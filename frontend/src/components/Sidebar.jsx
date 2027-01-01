@@ -2,12 +2,12 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { 
   Home, UploadCloud, Wand2, BarChart3, Brain, 
-  FileText, GraduationCap, Cpu
+  FileText, GraduationCap, Cpu, MessageSquare, Image, Settings
 } from 'lucide-react';
 
 const Sidebar = () => {
-  const username = localStorage.getItem('username') || 'Analyst';
-  const role = localStorage.getItem('role') || 'Regular';
+  const username = sessionStorage.getItem('username') || 'Analyst';
+  const role = sessionStorage.getItem('role') || 'Regular';
 
   const navItems = [
     { to: '/', label: 'Dashboard', icon: Home, roles: ['Regular', 'Student', 'Admin'] },
@@ -16,6 +16,9 @@ const Sidebar = () => {
     { to: '/analysis', label: 'Analytics Engine', icon: BarChart3, roles: ['Regular', 'Student', 'Admin'] },
     { to: '/automl', label: 'AutoML Studio', icon: Brain, roles: ['Regular', 'Student', 'Admin'] },
     { to: '/document-analytics', label: 'Document Summary', icon: FileText, roles: ['Regular', 'Student', 'Admin'] },
+    { to: '/chat', label: 'Dataset Queries', icon: MessageSquare, roles: ['Regular', 'Student', 'Admin'] },
+    { to: '/image-analytics', label: 'Image Analytics', icon: Image, roles: ['Regular', 'Student', 'Admin'] },
+    { to: '/settings', label: 'Provider Settings', icon: Settings, roles: ['Regular', 'Student', 'Admin'] },
     { to: '/student-mode', label: 'Student Mode', icon: GraduationCap, roles: ['Student', 'Admin'] },
   ];
 

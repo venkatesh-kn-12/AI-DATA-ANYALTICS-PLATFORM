@@ -1,3 +1,4 @@
+import { apiFetch, clearSession } from '../lib/api';
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Mail, Lock, LogIn, AlertCircle } from 'lucide-react';
@@ -19,7 +20,7 @@ const Login = () => {
       formData.append('username', email);
       formData.append('password', password);
 
-      const res = await fetch('http://localhost:8000/api/v1/auth/login', {
+      const res = await apiFetch('/api/v1/auth/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -33,19 +34,21 @@ const Login = () => {
       }
 
       const data = await res.json();
-      localStorage.setItem('token', data.access_token);
+      clearSession();
+      sessionStorage.setItem('token', data.access_token);
       
       // Fetch user profile to cache role/name
-      const profileRes = await fetch('http://localhost:8000/api/v1/auth/profile', {
+      const profileRes = await apiFetch('/api/v1/auth/profile', {
         headers: {
           'Authorization': `Bearer ${data.access_token}`
         }
       });
       
-      if (profileRes.ok) {
+      if (!profileRes.ok) { clearSession(); throw new Error('Unable to verify the new session.'); }
+      {
         const user = await profileRes.json();
-        localStorage.setItem('role', user.role);
-        localStorage.setItem('username', user.full_name || user.email);
+        sessionStorage.setItem('role', user.role);
+        sessionStorage.setItem('username', user.full_name || user.email);
       }
 
       navigate('/');
@@ -97,13 +100,7 @@ const Login = () => {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="text-sm font-medium text-slate-300">Password</label>
-              <button 
-                type="button"
-                onClick={() => alert("Simulation: Reset link sent to registered email.")} 
-                className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
-              >
-                Forgot Password?
-              </button>
+
             </div>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />

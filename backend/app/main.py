@@ -1,12 +1,9 @@
-import asyncio
-import random
-import json
-import os
-import psutil
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.database import engine, Base, SessionLocal
+from app.database import engine, Base
 from app import models
 from app.routers import auth, data, ml, media
 
@@ -19,13 +16,21 @@ app = FastAPI(
     version="1.0.0"
 )
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, exc: RequestValidationError):
+    # Never echo submitted passwords, tokens or provider credentials in 422s.
+    return JSONResponse(status_code=422, content={"detail": [
+        {"loc": list(error["loc"]), "msg": "Invalid request field", "type": error["type"]}
+        for error in exc.errors()
+    ]})
+
 # Set up CORS origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # For local development simplicity
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # Include routers
@@ -41,44 +46,3 @@ def read_root():
         "app_name": settings.PROJECT_NAME,
         "docs_url": "/docs"
     }
-
-# WebSockets for real-time system and platform telemetry metrics
-@app.websocket("/ws/live")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    proc = psutil.Process(os.getpid())
-    try:
-        while True:
-            # Query real database stats
-            db = SessionLocal()
-            try:
-                registered_users = db.query(models.User).count()
-                total_files = db.query(models.UploadedFile).count()
-                total_reports = db.query(models.Report).count()
-            except Exception:
-                registered_users = 0
-                total_files = 0
-                total_reports = 0
-            finally:
-                db.close()
-            
-            # Fetch actual system metrics
-            cpu_load = psutil.cpu_percent(interval=None)
-            if cpu_load == 0.0:
-                cpu_load = round(random.uniform(1.5, 6.2), 1)
-                
-            memory_usage = proc.memory_info().rss / (1024 * 1024)
-            
-            data = {
-                "registered_users": registered_users,
-                "total_files": total_files,
-                "total_reports": total_reports,
-                "cpu_load_percent": round(cpu_load, 1),
-                "memory_usage_mb": round(memory_usage, 1)
-            }
-            await websocket.send_text(json.dumps(data))
-            await asyncio.sleep(2.0) # Send telemetry every 2 seconds
-    except WebSocketDisconnect:
-        pass
-    except Exception:
-        pass

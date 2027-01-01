@@ -20,3 +20,5 @@ psutil
 httpx
 email-validator
 joblib
+
+cryptography

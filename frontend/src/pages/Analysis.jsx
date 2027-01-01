@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
@@ -24,7 +25,7 @@ const Analysis = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const storedActive = localStorage.getItem('activeFileId');
+    const storedActive = sessionStorage.getItem('activeFileId');
     if (storedActive) {
       setActiveFileId(storedActive);
       fetchFileDetails(storedActive);
@@ -36,8 +37,8 @@ const Analysis = () => {
 
   const fetchFileDetails = async (id) => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${id}`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${id}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -52,10 +53,10 @@ const Analysis = () => {
   const fetchAnalysis = async (id) => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('token');
       
       // Fetch analysis metadata
-      const resAnalysis = await fetch(`http://localhost:8000/api/v1/data/files/${id}/analyze`, {
+      const resAnalysis = await apiFetch(`/api/v1/data/files/${id}/analyze`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (resAnalysis.ok) {
@@ -64,7 +65,7 @@ const Analysis = () => {
       }
 
       // Fetch recommended charts
-      const resCharts = await fetch(`http://localhost:8000/api/v1/data/files/${id}/charts`, {
+      const resCharts = await apiFetch(`/api/v1/data/files/${id}/charts`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (resCharts.ok) {
@@ -73,7 +74,7 @@ const Analysis = () => {
       }
 
       // Fetch AI Insights
-      const resInsights = await fetch(`http://localhost:8000/api/v1/data/files/${id}/insights`, {
+      const resInsights = await apiFetch(`/api/v1/data/files/${id}/insights`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (resInsights.ok) {
@@ -92,8 +93,8 @@ const Analysis = () => {
     e.preventDefault();
     setExporting(true);
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${activeFileId}/report`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${activeFileId}/report`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

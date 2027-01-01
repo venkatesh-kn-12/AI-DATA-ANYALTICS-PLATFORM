@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect } from 'react';
 import { Key, Save, Server, Shield, Sparkles, CheckCircle, HelpCircle, Eye, EyeOff } from 'lucide-react';
 
@@ -19,8 +20,8 @@ const Settings = () => {
 
   const fetchKeysStatus = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/auth/keys-status', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/auth/keys-status', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -42,8 +43,8 @@ const Settings = () => {
   const handleSaveSetting = async (key, value, setSaving) => {
     setSaving(true);
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/auth/settings', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/auth/settings', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -83,7 +84,7 @@ const Settings = () => {
       <div className="flex flex-col gap-1.5 border-b border-slate-200 dark:border-slate-900 pb-5 transition-colors duration-200">
         <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Platform Settings</h1>
         <p className="text-slate-500 dark:text-slate-400 text-sm">
-          Manage system configurations, connect Large Language Models, and inspect server environment states.
+          Optional provider requests can send dataset summaries or document text to the selected provider. Configure only keys you own, or leave them unset for local analysis.
         </p>
       </div>
 
@@ -173,7 +174,7 @@ const Settings = () => {
                 <p className="text-[10px] text-slate-450 dark:text-slate-550 leading-normal flex items-start gap-1">
                   <HelpCircle size={12} className="shrink-0 mt-0.5" />
                   <span>
-                    Providing an override here stores the key securely in the database for your user profile. Leave it empty to fall back to the system environment variable `GEMINI_API_KEY`.
+                    A valid server encryption key is required. Credentials are stored encrypted for your account and never returned by the API. Shared server keys are disabled unless the operator explicitly enables them.
                   </span>
                 </p>
               </div>

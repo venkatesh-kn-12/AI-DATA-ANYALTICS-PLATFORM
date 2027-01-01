@@ -47,7 +47,7 @@ def extract_pdf_text(filepath: str) -> tuple[str, int]:
             pages_text.append(t or "")
         return "\n".join(pages_text).strip(), len(reader.pages)
     except Exception as e:
-        return f"Error reading PDF: {str(e)}", 0
+        return "Error reading PDF", 0
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -604,8 +604,8 @@ Generate this JSON:
         try:
             raw = ""
             if gemini_key:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
-                res = httpx.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=30.0)
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+                res = httpx.post(url, headers={"x-goog-api-key": gemini_key}, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=30.0)
                 if res.status_code == 200:
                     raw = res.json()["candidates"][0]["content"]["parts"][0]["text"]
             elif effective_openai_key:

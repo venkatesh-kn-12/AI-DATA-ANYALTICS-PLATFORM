@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -113,21 +114,12 @@ const TypingIndicator = () => (
       <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: '0ms' }} />
       <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: '150ms' }} />
       <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: '300ms' }} />
-      <span className="ml-1 text-xs text-slate-500 dark:text-slate-400 font-medium">Gemini is thinking...</span>
+      <span className="ml-1 text-xs text-slate-500 dark:text-slate-400 font-medium">Calculating locally…</span>
     </div>
   </div>
 );
 
 // ─── Suggested prompts ────────────────────────────────────────────────────────
-const PRESET_QUERIES = [
-  { label: '📊 Row count', query: 'How many rows are in this dataset?' },
-  { label: '📈 Averages', query: 'What is the average value of all numerical columns?' },
-  { label: '🔍 Column info', query: 'Describe the columns and their data types' },
-  { label: '🏆 Top values', query: 'What are the top 5 most frequent values in each categorical column?' },
-  { label: '📉 Missing data', query: 'Are there any missing or null values in the dataset?' },
-  { label: '💡 Insights', query: 'Give me 3 interesting insights from this dataset' },
-];
-
 // ─── Main Component ───────────────────────────────────────────────────────────
 const ChatWithData = () => {
   const [activeFileId, setActiveFileId] = useState(null);
@@ -140,15 +132,15 @@ const ChatWithData = () => {
   const navigate   = useNavigate();
 
   useEffect(() => {
-    const storedActive = localStorage.getItem('activeFileId');
+    const storedActive = sessionStorage.getItem('activeFileId');
     if (storedActive) {
       setActiveFileId(storedActive);
       fetchFileDetails(storedActive);
       setMessages([{
         role: 'bot',
-        text: "👋 Hello! I'm your **Gemini AI Data Assistant**. I can answer questions about your dataset — from simple statistics to deep insights.\n\nTry one of the suggestions below, or ask me anything about your data.",
+        text: "👋 Hello! I'm your **local dataset query assistant**. I compute row counts, missing values and one-column numeric aggregates.\n\nTry a suggestion or enter a named column and a supported operation.",
         type: 'text',
-        model: 'gemini'
+        model: 'local'
       }]);
     }
   }, []);
@@ -159,8 +151,8 @@ const ChatWithData = () => {
 
   const fetchFileDetails = async (id) => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${id}`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${id}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) setActiveFile(await res.json());
@@ -192,8 +184,8 @@ const ChatWithData = () => {
     const currentHistory = buildHistory(messages);
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/data/chat', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/data/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
@@ -238,9 +230,9 @@ const ChatWithData = () => {
   const handleClearChat = () => {
     setMessages([{
       role: 'bot',
-      text: "Chat cleared. Ask me anything about your dataset!",
+      text: "Chat cleared. Try a row count or an aggregate of one named column.",
       type: 'text',
-      model: 'gemini'
+      model: 'local'
     }]);
   };
 
@@ -252,7 +244,7 @@ const ChatWithData = () => {
         </div>
         <h2 className="text-xl font-bold text-slate-900 dark:text-white">No Active Dataset</h2>
         <p className="text-slate-550 dark:text-slate-400 text-sm max-w-md mx-auto">
-          Please upload and activate a dataset (CSV, Excel, or JSON) in the Data Upload module before starting the AI chat session.
+          Please upload and activate a dataset (CSV, Excel, or JSON) in the Data Upload module before starting a local query.
         </p>
         <button
           onClick={() => navigate('/upload')}
@@ -263,6 +255,14 @@ const ChatWithData = () => {
       </div>
     );
   }
+
+  let firstNumeric = null;
+  try {
+    const info = JSON.parse(activeFile?.metadata_json || '{}');
+    firstNumeric = Object.entries(info.dtypes || {}).find(([, type]) => /int|float/.test(type))?.[0];
+  } catch { /* metadata may be unavailable */ }
+  const PRESET_QUERIES = [{ label: 'Row count', query: 'How many rows are in this dataset?' }];
+  if (firstNumeric) PRESET_QUERIES.push(...['mean','sum','min','max','missing'].map(op => ({label: `${op}: ${firstNumeric}`, query: `${op} ${firstNumeric}` })));
 
   return (
     <div className="max-w-5xl mx-auto flex flex-col h-[calc(100vh-7.5rem)]">
@@ -275,7 +275,7 @@ const ChatWithData = () => {
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
               Chat with Data
-              <span className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-violet-500/10 border border-violet-500/20 text-violet-600 dark:text-violet-305 rounded-full">Gemini AI</span>
+              <span className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-violet-500/10 border border-violet-500/20 text-violet-600 dark:text-violet-305 rounded-full">Local · No code execution</span>
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
               <Database size={10} className="text-blue-500 dark:text-blue-400" />
@@ -357,7 +357,7 @@ const ChatWithData = () => {
           </button>
         </form>
         <p className="text-center text-[10px] text-slate-450 dark:text-slate-600">
-          Powered by Gemini 2.5 Flash · Responses are AI-generated based on your dataset
+          Powered by Gemini 2.5 Flash · Responses are Computed based on your dataset
         </p>
       </div>
     </div>

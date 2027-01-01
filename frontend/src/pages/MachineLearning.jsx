@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
@@ -7,38 +8,6 @@ import {
 import { 
   Play, Settings, CheckCircle, AlertTriangle, Cpu, Brain, TrendingUp, Sparkles 
 } from 'lucide-react';
-
-const getLogicalBounds = (min, max) => {
-  // Floor min to nearest clean number below the actual min
-  const roundMin = (v) => {
-    if (v >= 0) return 0;
-    if (v >= -10) return Math.floor(v / 5) * 5;
-    const mag = Math.pow(10, Math.floor(Math.log10(Math.abs(v))));
-    return Math.floor(v / mag) * mag;
-  };
-
-  // Ceil max to the nearest "clean" step above the actual max.
-  // These known-scale breakpoints prevent Linear Regression's extrapolation
-  // from being accepted as a valid output (e.g. GPA cannot exceed 5.0 or 10.0).
-  const roundMax = (v) => {
-    if (v <= 1)   return 1;   // proportion / binary (0 or 1)
-    if (v <= 4.2) return 4;   // GPA on US 4.0 scale
-    if (v <= 5)   return 5;   // GPA on Indian 5-point scale OR 5-star rating
-    if (v <= 10)  return 10;  // GPA on Indian 10-point scale OR 10-point score
-    // For larger values: round up to nearest clean step that isn't > 50% above actual max
-    const steps = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
-    for (const step of steps) {
-      const rounded = Math.ceil(v / step) * step;
-      if (rounded <= v * 1.5) return rounded;
-    }
-    // Fallback: round up to nearest order-of-magnitude
-    const magnitude = Math.pow(10, Math.floor(Math.log10(v)));
-    return Math.ceil(v / magnitude) * magnitude;
-  };
-
-  return { min: roundMin(min), max: roundMax(max) };
-};
-
 
 const MachineLearning = () => {
   const [activeFileId, setActiveFileId] = useState(null);
@@ -63,8 +32,8 @@ const MachineLearning = () => {
 
   const fetchKeysStatus = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/auth/keys-status', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/auth/keys-status', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -82,8 +51,8 @@ const MachineLearning = () => {
     setError('');
     setExplanation('');
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/ml/explain-model', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/ml/explain-model', {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -117,7 +86,7 @@ const MachineLearning = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const storedActive = localStorage.getItem('activeFileId');
+    const storedActive = sessionStorage.getItem('activeFileId');
     if (storedActive) {
       setActiveFileId(storedActive);
       fetchFileDetails(storedActive);
@@ -138,8 +107,8 @@ const MachineLearning = () => {
 
   const fetchFileDetails = async (id) => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${id}`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${id}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -152,7 +121,7 @@ const MachineLearning = () => {
         
         // Fetch stats for min/max placeholders
         try {
-          const statRes = await fetch(`http://localhost:8000/api/v1/data/files/${id}/analyze`, {
+          const statRes = await apiFetch(`/api/v1/data/files/${id}/analyze`, {
             headers: { 'Authorization': `Bearer ${token}` }
           });
           if (statRes.ok) {
@@ -169,6 +138,8 @@ const MachineLearning = () => {
   };
 
   const handleFeatureToggle = (col) => {
+    setResults(null);
+    setPredictionResult(null);
     setFeatures(prev => 
       prev.includes(col) ? prev.filter(f => f !== col) : [...prev, col]
     );
@@ -182,8 +153,8 @@ const MachineLearning = () => {
     setPredictionResult(null);
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/ml/train', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/ml/train', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -228,8 +199,8 @@ const MachineLearning = () => {
     setForecastResults(null);
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/ml/forecast', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/ml/forecast', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -276,25 +247,20 @@ const MachineLearning = () => {
       for (const feat of features) {
         const stat = analysisStats[feat];
         if (stat && stat.type === 'numeric') {
-          const bounds = getLogicalBounds(stat.min, stat.max);
           const val = parseFloat(playgroundInputs[feat]);
-          if (isNaN(val)) {
+          if (!Number.isFinite(val)) {
             setPredictionError(`"${feat}" requires a numeric value.`);
             setPredicting(false);
             return;
           }
-          if (val < bounds.min || val > bounds.max) {
-            setPredictionError(`"${feat}" must be between ${bounds.min} and ${bounds.max}. You entered: ${val}`);
-            setPredicting(false);
-            return;
-          }
+
         }
       }
     }
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/ml/predict', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/ml/predict', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -359,7 +325,7 @@ const MachineLearning = () => {
       <div className="flex flex-col gap-2 border-b border-slate-200 dark:border-slate-900 pb-5 transition-colors duration-200">
         <h1 className="text-3xl font-bold text-slate-900 dark:text-white">AutoML Studio</h1>
         <p className="text-slate-600 dark:text-slate-400 text-sm">
-          Run automated model comparison, training, predictions, and time-series forecasts on <strong className="text-blue-650 dark:text-blue-400">{activeFile?.filename}</strong>.
+          Model training uses raw data and fold-fitted preprocessing to avoid leakage. Explore predictions and forecasts on <strong className="text-blue-650 dark:text-blue-400">{activeFile?.filename}</strong>.
         </p>
       </div>
 
@@ -382,7 +348,7 @@ const MachineLearning = () => {
               <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Analysis Task</label>
               <select
                 value={taskType}
-                onChange={(e) => setTaskType(e.target.value)}
+                onChange={(e) => { setTaskType(e.target.value); setResults(null); setPredictionResult(null); }}
                 className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:border-blue-500 text-slate-905 dark:text-white transition-all"
               >
                 <option value="classification" className="bg-white dark:bg-slate-950 text-slate-900 dark:text-white">Classification (Predict Category)</option>
@@ -397,7 +363,7 @@ const MachineLearning = () => {
                 <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Target Variable (Y)</label>
                 <select
                   value={targetColumn}
-                  onChange={(e) => setTargetColumn(e.target.value)}
+                  onChange={(e) => { setTargetColumn(e.target.value); setFeatures(prev => prev.filter(f => f !== e.target.value)); setResults(null); setPredictionResult(null); }}
                   className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:border-blue-500 text-slate-905 dark:text-white transition-all"
                 >
                   <option value="" className="bg-white dark:bg-slate-950 text-slate-900 dark:text-white">Select target...</option>
@@ -452,7 +418,7 @@ const MachineLearning = () => {
                 <input
                   type="number"
                   min="1"
-                  max="48"
+                  max="36"
                   value={forecastPeriods}
                   onChange={(e) => setForecastPeriods(parseInt(e.target.value) || 12)}
                   className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:border-blue-500 text-slate-905 dark:text-white transition-all"
@@ -460,12 +426,12 @@ const MachineLearning = () => {
               </div>
             ) : taskType === 'clustering' ? (
               <div className="p-3 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/40 rounded-xl text-xs text-blue-700 dark:text-blue-400">
-                <span className="font-semibold">No validation split needed.</span> Clustering uses the full dataset — there is no target to predict, so train/test splitting is not applicable.
+                <span className="font-semibold">No validation split needed.</span> Clustering compares silhouette scores on the fitted dataset; this is exploratory, not out-of-sample validation.
               </div>
             ) : (
               <div className="space-y-1.5">
                 <div className="flex justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  <span>Validation Split</span>
+                  <span>Final holdout split</span>
                   <span className="text-slate-800 dark:text-slate-300">{(splitRatio * 100).toFixed(0)}%</span>
                 </div>
                 <input
@@ -567,7 +533,7 @@ const MachineLearning = () => {
               <div className="p-6 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl transition-colors duration-200">
                 <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
                   <Cpu className="text-blue-500 dark:text-blue-400" size={18} />
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">AutoML Leaderboard</h3>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">{taskType === "clustering" ? "Clustering comparison (exploratory)" : "Training cross-validation leaderboard"}</h3>
                 </div>
 
                 <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl mb-4">
@@ -591,7 +557,7 @@ const MachineLearning = () => {
                           </>
                         )}
                         {taskType === 'clustering' && (
-                          <th className="p-3 text-right pr-4">Inertia Score</th>
+                          <><th className="p-3 text-right">Silhouette</th><th className="p-3 text-right pr-4">Inertia</th></>
                         )}
                       </tr>
                     </thead>
@@ -625,7 +591,7 @@ const MachineLearning = () => {
                             </>
                           )}
                           {taskType === 'clustering' && (
-                            <td className="p-3 text-right pr-4">{m.inertia.toLocaleString()}</td>
+                            <><td className="p-3 text-right">{m.silhouette.toFixed(3)}</td><td className="p-3 text-right pr-4">{m.inertia.toLocaleString()}</td></>
                           )}
                         </tr>
                       ))}
@@ -634,6 +600,26 @@ const MachineLearning = () => {
                 </div>
               </div>
 
+
+              {results.evaluation && (
+                <section className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+                  <h3 className="font-semibold text-slate-900 dark:text-white">Evaluation protocol</h3>
+                  <p className="text-sm text-slate-500">{results.evaluation.method}</p>
+                  {results.holdout_metrics && <>
+                    <p className="text-xs text-slate-500">{results.evaluation.training_rows} training rows · {results.evaluation.folds} CV folds · {results.evaluation.holdout_rows} held-out rows · selected by {results.evaluation.selection_metric}</p>
+                    <h4 className="font-semibold text-slate-900 dark:text-white">Held-out results (selected model only)</h4>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      {Object.entries(results.holdout_metrics).map(([key, value]) => (
+                        <div key={key} className="rounded-lg p-3 bg-slate-100 dark:bg-slate-900">
+                          <p className="text-xs text-slate-500">{key.replaceAll('_', ' ')}</p>
+                          <p className="text-lg font-mono">{Number(value).toFixed(3)}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-xs text-amber-600 dark:text-amber-400">Small or synthetic datasets do not establish real-world performance.</p>
+                  </>}
+                </section>
+              )}
 
               {/* Prediction Playground Form */}
               {taskType !== 'clustering' && (
@@ -655,23 +641,21 @@ const MachineLearning = () => {
                     {features.map(feat => {
                       const stat = analysisStats && analysisStats[feat];
                       const isNumeric = stat && stat.type === 'numeric';
-                      const bounds = isNumeric ? getLogicalBounds(stat.min, stat.max) : null;
+                      const bounds = isNumeric ? {min: stat.min, max: stat.max} : null;
                       return (
                         <div key={feat} className="space-y-1.5">
                           <div className="flex items-center justify-between">
                             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">{feat}</label>
                             {bounds && (
                               <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
-                                {bounds.min} – {bounds.max}
+                                observed: {bounds.min} – {bounds.max}
                               </span>
                             )}
                           </div>
                           <input
                             type={isNumeric ? 'number' : 'text'}
                             required
-                            min={bounds ? bounds.min : undefined}
-                            max={bounds ? bounds.max : undefined}
-                            step={bounds && bounds.max <= 10 ? 0.01 : bounds ? 1 : undefined}
+                            step={isNumeric ? "any" : undefined}
                             value={playgroundInputs[feat] || ''}
                             onChange={(e) => handlePlaygroundChange(feat, e.target.value)}
                             placeholder={bounds ? `e.g. ${bounds.min} – ${bounds.max}` : 'value...'}
@@ -697,56 +681,21 @@ const MachineLearning = () => {
                       </button>
 
                       {predictionResult !== null && (() => {
-                        // Determine if we need to clamp the output (regression only)
-                        const targetStat = analysisStats && analysisStats[targetColumn];
-                        const targetBounds = (taskType === 'regression' && targetStat && targetStat.type === 'numeric')
-                          ? getLogicalBounds(targetStat.min, targetStat.max)
-                          : null;
-
-                        const rawVal = typeof predictionResult === 'number' ? predictionResult : parseFloat(predictionResult);
-                        const isNumericPred = !isNaN(rawVal);
-
-                        let displayVal = predictionResult;
-                        let clamped = false;
-                        let clampedTo = null;
-
-                        if (isNumericPred && targetBounds) {
-                          if (rawVal < targetBounds.min) {
-                            displayVal = targetBounds.min;
-                            clamped = true;
-                            clampedTo = 'min';
-                          } else if (rawVal > targetBounds.max) {
-                            displayVal = targetBounds.max;
-                            clamped = true;
-                            clampedTo = 'max';
-                          }
-                        }
-
-                        const formattedVal = typeof displayVal === 'number'
-                          ? displayVal.toFixed(targetBounds && targetBounds.max <= 10 ? 2 : 1)
-                          : String(displayVal);
-
+                        const formattedVal = typeof predictionResult === 'number'
+                          ? predictionResult.toPrecision(6) : String(predictionResult);
                         return (
                           <div className="w-full md:flex-1 p-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl transition-colors duration-200 space-y-1.5">
                             <div className="flex items-center justify-between">
                               <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider">
                                 Predicted: <span className="text-slate-600 dark:text-slate-300 font-mono normal-case">{targetColumn}</span>
                               </span>
-                              {targetBounds && (
-                                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
-                                  valid range: {targetBounds.min} – {targetBounds.max}
-                                </span>
-                              )}
+
                             </div>
                             <div className="flex items-center gap-2">
                               <span className="text-xl font-extrabold text-blue-700 dark:text-white bg-blue-100 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/20 px-3 py-1 rounded-lg">
                                 {formattedVal}
                               </span>
-                              {clamped && (
-                                <span className="text-[10px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 px-2 py-1 rounded-lg font-semibold">
-                                  ⚠ model raw output ({typeof predictionResult === 'number' ? predictionResult.toFixed(2) : predictionResult}) exceeded valid {clampedTo} — clamped
-                                </span>
-                              )}
+
                             </div>
                           </div>
                         );

@@ -1,36 +1,49 @@
 # Technical architecture
 
-## Layers
+## Layers and trust boundaries
 
-- **Frontend**: [React routes](../frontend/src/App.jsx), Recharts and Tailwind CSS.
-- **API**: [FastAPI entry point](../backend/app/main.py) and [routers](../backend/app/routers/).
-- **Persistence**: [SQLAlchemy models](../backend/app/models.py), SQLite and locally stored uploads, report files and trained model artifacts.
-- **Analytics**: [cleaning](../backend/app/services/cleaning.py), [statistics](../backend/app/services/analysis.py), [visualization](../backend/app/services/visualization.py), and [PDF reporting](../backend/app/services/report.py).
-- **Experiments**: [ML service](../backend/app/services/ml.py), [document processing](../backend/app/services/document.py), and [student tools](../backend/app/services/student.py).
+- [React routes](../frontend/src/App.jsx) and [API client](../frontend/src/lib/api.js): sign-in, verified-session routes, short-lived bearer token in session storage, logout clears local session.
+- [FastAPI](../backend/app/main.py): explicit CORS allowlist, JWT checks with issuer, audience and expiry, database role and ownership checks.
+- [SQLAlchemy models](../backend/app/models.py): local SQLite records, account-owned upload/report metadata; generated models are stored by owner and random ID, not user-controlled filenames.
+- [Storage](../backend/app/services/storage.py): extension allowlist, bounded upload copy, unique storage paths. The original display name is metadata only.
+- [Provider settings](../backend/app/routers/auth.py): keys encrypted with an operator-provided Fernet key; only configured status is returned; provider endpoints fixed; shared server credentials disabled by default. Legacy plaintext entries are ignored, not automatically deleted.
+- [Dataset query service](../backend/app/services/chat.py): deterministic allowlisted row count, missing count, mean, sum, min and max. No Python expressions, imports, or provider calls.
+- [Analytics](../backend/app/services/analysis.py): exploratory descriptive analysis, charts and PDF reports. The dashboard polls its own workspace statistics, not system-wide telemetry.
 
-## Data workflow
+## Machine learning protocol
 
-The upload API records file metadata and a local path. Cleaning writes a separate cleaned file, allowing downstream statistics and chart generation to use the cleaned dataset. The ML service trains models and writes generated joblib packages to the runtime models directory. The frontend fetches results and renders tables and charts.
+```mermaid
+flowchart LR
+    A[Raw distinct observations] --> B[Train / final holdout split]
+    B --> C[Training pool]
+    B --> D[Unseen holdout]
+    C --> E[CV: fit preprocessing and model inside each fold]
+    E --> F[Select by weighted F1 or MAE]
+    F --> G[Refit selected pipeline on training pool]
+    G --> H[Evaluate once on holdout]
+    D --> H
+    G --> I[Owner-bound model artifact]
+```
 
-| Method | Purpose |
+Drop missing targets and exact repeated observations; never use the target as a feature. Fit numeric imputation/scaling and categorical imputation/one-hot encoding independently inside each validation fold. Classifications use stratified splits, train-only target encoding and weighted F1 for selection. Regressions select by mean validation MAE. Report unmodified metrics, fold count, seed, train/holdout sizes and failed candidates. The final fixed-seed holdout is not part of the leaderboard; repeated human tuning against it can still bias results. The inference pipeline accepts validated features and unknown categories without inventing category codes or clipping predictions.
+
+| Method | Scope |
 | --- | --- |
-| Classification | Compare logistic regression, tree ensembles and optional XGBoost on categorical targets |
-| Regression | Compare linear regression and ensembles on continuous targets |
-| Clustering | K-means experiments using scaled features |
-| Forecast | Monthly aggregates and a fitted linear trend |
-| Student mode | Resume keyword matching and a rule-based student score |
+| Classification | Logistic regression, tree ensembles and optional XGBoost |
+| Regression | Linear regression, ensembles and optional XGBoost |
+| Clustering | Silhouette-based K-means selection; inertia reported descriptively; fitted-sample scores are exploratory |
+| Forecast | Monthly linear trend across actual month offsets; exploratory, no accuracy claim |
+| Student tools | Resume keyword matching and illustrative readiness score, not a probability |
 
-## Interface boundaries
+## Remaining production considerations
 
-Current UI routes: dashboard, upload, cleaning, analysis, AutoML, document analytics and student mode. Additional UI components and API routes exist but are not all connected through navigation. The API documentation is available through FastAPI at `/docs` when running locally.
+- This local academic app is not independently penetration-tested. Use HTTPS, secure deployment secrets and storage permissions, server-side token/session revocation, account recovery, shared request throttling, quotas and isolation for expensive processing, upstream request-size limits, file scanning and backups before exposing it publicly.
+- Login and registration have a bounded in-memory throttle; it is not a distributed rate limiter. Browser bearer tokens are short-lived and session-scoped, not immune to XSS. Logout clears the browser token; server-side token revocation is not implemented.
+- Provider configuration is optional. Provider-backed summaries may share input text or aggregate data with the selected provider; synthetic/non-sensitive inputs are recommended. Real providers are not needed for local tests.
+- Use a new randomly generated signing secret. If an older database contains guest records or plaintext credentials, back it up, rotate credentials if they were used, and configure a fresh demo database. No database or original report is deleted by this repository change.
+- Independent data collection, domain-specific leakage/identifier checks, group-aware or temporal splits when appropriate, and an external test dataset are necessary for a credible empirical performance claim. Synthetic results do not establish generalizability. Clustering and forecasting require further validation.
+- Frontend dependencies are locked; Python dependency locking, browser end-to-end automation and independent production review remain future work.
 
-## Current engineering limitations
+## Verification
 
-- **Access control:** this revision is a local guest demo, not a secure multi-user application. Restore enforced identity, ownership, safe credential handling and restrictive origins before exposing it to other users.
-- **AI execution:** the optional dataframe question pipeline constructs and evaluates expressions. A filtering approach is not a security sandbox; replace this with a constrained query mechanism before deployment.
-- **Evaluation:** fit data-dependent transformations only on training data, keep model selection separate from final evaluation, report sample sizes and the measured metrics, and use a justified clustering criterion. A previous small-sample score adjustment has been removed; the comparison scores are still exploratory, not independently validated.
-- **Telemetry:** the dashboard uses local system and database metrics, with a fallback simulated CPU value. It is not production monitoring.
-- **Reproducibility:** use a disposable virtual environment and local data paths. Frontend dependencies are locked; Python dependency locking and automated verification are follow-up work.
-- **Testing:** run the local smoke tests in a fresh Python process using temporary paths. From `backend/`, run `python -m unittest discover -s tests -p test_platform.py` after installing dependencies. The test fixture creates an isolated SQLite database and temporary model paths. No provider credentials or real data should be present. Do not treat the exploratory AutoML test as performance validation. The regression test checks that an actually perfect score on a controlled synthetic fixture is not altered.
-
-This is an academic prototype. The next technical milestone is a reproducible, tested, safe local-demo path rather than additional features.
+Run `python -m unittest discover -s tests -p test_platform.py -v` from `backend/` in a fresh process. Tests use a temporary SQLite database, upload/model directories and synthetic accounts only, with provider network calls disabled. See [README](../README.md#local-verification) for the latest verified result.

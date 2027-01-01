@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Wand2, AlertTriangle, Play, CheckCircle, BarChart3, RotateCcw, ShieldCheck } from 'lucide-react';
@@ -17,7 +18,7 @@ const Cleaning = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const storedActive = localStorage.getItem('activeFileId');
+    const storedActive = sessionStorage.getItem('activeFileId');
     if (storedActive) {
       setActiveFileId(storedActive);
       fetchFileDetails(storedActive);
@@ -26,8 +27,8 @@ const Cleaning = () => {
 
   const fetchFileDetails = async (id) => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${id}`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${id}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -48,8 +49,8 @@ const Cleaning = () => {
     setRevertSuccess(false);
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${activeFileId}/revert`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${activeFileId}/revert`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -78,8 +79,8 @@ const Cleaning = () => {
     setReport(null);
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/data/clean', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/data/clean', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

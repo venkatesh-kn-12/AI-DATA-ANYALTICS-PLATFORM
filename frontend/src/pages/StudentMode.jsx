@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GraduationCap, Award, FileText, CheckCircle, AlertTriangle, Sparkles, Upload } from 'lucide-react';
@@ -28,8 +29,8 @@ const StudentMode = () => {
 
   const fetchKeysStatus = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/auth/keys-status', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/auth/keys-status', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -48,7 +49,7 @@ const StudentMode = () => {
     setError('');
 
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('token');
       const formData = new URLSearchParams();
       formData.append('gpa', gpa);
       formData.append('projects', projects);
@@ -57,7 +58,7 @@ const StudentMode = () => {
       formData.append('aptitude', aptitude);
       formData.append('communication', communication);
 
-      const res = await fetch('http://localhost:8000/api/v1/ml/student/placement', {
+      const res = await apiFetch('/api/v1/ml/student/placement', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -92,8 +93,8 @@ const StudentMode = () => {
     formData.append('target_role', targetRole);
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/ml/student/resume', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/ml/student/resume', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` },
         body: formData
@@ -159,7 +160,7 @@ const StudentMode = () => {
         <div className="p-6 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl space-y-6 h-fit transition-colors duration-200">
           <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
             <Award className="text-blue-600 dark:text-blue-400" size={20} />
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Placement Likelihood Evaluator</h2>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Illustrative readiness score Evaluator</h2>
           </div>
 
           <form onSubmit={handlePredictPlacement} className="grid grid-cols-2 gap-4">
@@ -241,7 +242,7 @@ const StudentMode = () => {
               disabled={predicting}
               className="col-span-2 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold rounded-xl transition-all shadow-md shadow-blue-500/25 disabled:opacity-50"
             >
-              {predicting ? 'Evaluating metrics...' : 'Calculate Placement Chance'}
+              {predicting ? 'Evaluating metrics...' : 'Calculate Readiness Score'}
             </button>
           </form>
 
@@ -249,15 +250,15 @@ const StudentMode = () => {
           {prediction && (
             <div className="p-5 bg-slate-50 dark:bg-slate-955/60 border border-slate-200 dark:border-slate-800 rounded-xl space-y-4 transition-colors duration-200">
               <div className="flex justify-between items-center">
-                <span className="text-xs text-slate-500 font-bold uppercase">Placement Likelihood</span>
+                <span className="text-xs text-slate-500 font-bold uppercase">Illustrative readiness score</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
                   prediction.status === 'High Likelihood' ? 'bg-emerald-50 border border-emerald-200 text-emerald-600 dark:bg-emerald-950 dark:border-emerald-800/50 dark:text-emerald-400' : 'bg-yellow-50 border border-yellow-250 text-yellow-600 dark:bg-yellow-950 dark:border-yellow-800/50 dark:text-yellow-500'
                 }`}>
-                  {prediction.status}
+                  Heuristic · not a probability
                 </span>
               </div>
               <div className="flex gap-4 items-center justify-around py-2">
-                <div className="text-3xl font-extrabold text-slate-900 dark:text-white">{prediction.placement_chance}%</div>
+                <div className="text-3xl font-extrabold text-slate-900 dark:text-white">{prediction.placement_chance} / 100</div>
                 <div className="h-4 w-px bg-slate-200 dark:bg-slate-850"></div>
                 <ul className="text-[11px] text-slate-600 dark:text-slate-400 font-medium space-y-1.5 grow max-w-xs pl-2 list-disc">
                   {prediction.recommendations.slice(0, 3).map((rec, i) => (

@@ -5,10 +5,10 @@ import {
   FileText, Users
 } from 'lucide-react';
 
-const Dashboard = ({ wsData, wsStatus }) => {
+const Dashboard = ({ wsData }) => {
   const navigate = useNavigate();
-  const username = localStorage.getItem('username') || 'Analyst';
-  const role = localStorage.getItem('role') || 'Regular';
+  const username = sessionStorage.getItem('username') || 'Analyst';
+  const role = sessionStorage.getItem('role') || 'Regular';
 
   const shortcuts = [
     { label: 'Upload Data', desc: 'Accepts CSV, XLSX, JSON, PDF & Images', icon: UploadCloud, path: '/upload', color: 'text-blue-600 dark:text-blue-400' },
@@ -35,14 +35,14 @@ const Dashboard = ({ wsData, wsStatus }) => {
 
       {/* Metrics Row — 3 cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Registered Users */}
+        {/* Workspace Account */}
         <div className="p-5 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center gap-4 text-left transition-colors duration-200">
           <div className="p-3 bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 rounded-xl shrink-0">
             <Users size={22} />
           </div>
           <div>
-            <div className="text-xs text-slate-500 dark:text-slate-450 font-bold uppercase tracking-wider">Registered Users</div>
-            <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-0.5">{wsData ? wsData.registered_users : '0'}</div>
+            <div className="text-xs text-slate-500 dark:text-slate-450 font-bold uppercase tracking-wider">Workspace Account</div>
+            <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-0.5">{wsData ? 'Active' : '—'}</div>
           </div>
         </div>
 

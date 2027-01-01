@@ -1,16 +1,23 @@
+from pathlib import Path
+from uuid import uuid4
+import re
 import os
 import joblib
-import pandas as pd
 import numpy as np
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder, StandardScaler
+import pandas as pd
+from sklearn.base import clone
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.model_selection import train_test_split, cross_validate, KFold, StratifiedKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import LabelEncoder, StandardScaler, OneHotEncoder
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier, GradientBoostingRegressor, GradientBoostingClassifier
 from sklearn.cluster import KMeans
-from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error, accuracy_score, precision_score, recall_score, f1_score
+from sklearn.metrics import (mean_squared_error, r2_score, mean_absolute_error, accuracy_score,
+                             precision_score, recall_score, f1_score, silhouette_score, make_scorer)
 from app.services.cleaning import load_file
 
-# Check if XGBoost is available and functional
 try:
     import xgboost as xgb
     XGB_AVAILABLE = True
@@ -18,290 +25,226 @@ except ImportError:
     XGB_AVAILABLE = False
 
 MODEL_DIR = "models"
-os.makedirs(MODEL_DIR, exist_ok=True)
 
-def train_automl(
-    filepath: str,
-    file_type: str,
-    target_column: str,
-    task_type: str,  # classification, regression, clustering, forecasting
-    features: list[str],
-    split_ratio: float = 0.2,
-    selected_model: str = "auto"
-) -> dict:
-    df = load_file(filepath, file_type)
-    
-    # 1. Basic cleaning for ML
-    df_ml = df[features + ([target_column] if task_type != "clustering" else [])].copy()
-    df_ml = df_ml.dropna().reset_index(drop=True)
-    
-    if len(df_ml) < 10:
-        return {"success": False, "error": f"Too few rows after dropping missing values ({len(df_ml)}). Minimum 10 rows required."}
+def model_path(model_id: str, owner_id: int | None = None) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{32}", model_id):
+        raise ValueError("Invalid model ID")
+    root = Path(MODEL_DIR).resolve() / (str(owner_id) if owner_id is not None else "local")
+    path = root / (model_id + ".joblib")
+    if path.is_symlink() or not path.is_file():
+        raise FileNotFoundError("Model not found")
+    return path
 
-    # 2. Categorical encoding
-    encoders = {}
-    X_df = df_ml[features].copy()
-    
-    for col in X_df.columns:
-        if not pd.api.types.is_numeric_dtype(X_df[col]):
-            le = LabelEncoder()
-            X_df[col] = le.fit_transform(X_df[col].astype(str))
-            encoders[col] = le
-            
-    # Scale features
-    scaler = StandardScaler()
-    X = scaler.fit_transform(X_df)
-    
-    model_comparison = []
-    best_model = None
-    best_score = -1.0 if task_type in ["classification", "regression"] else 999999999.0
-    best_model_obj = None
-    
-    # --- CLUSTERING ---
+def _save(pack, owner_id):
+    model_id = uuid4().hex
+    root = Path(MODEL_DIR).resolve() / (str(owner_id) if owner_id is not None else "local")
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / (model_id + ".joblib")).open("xb") as handle:
+        joblib.dump(pack, handle)
+    return model_id
+
+def _normalize(X, numerical, categorical):
+    X = X.copy()
+    for c in numerical:
+        X[c] = pd.to_numeric(X[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    for c in categorical:
+        X[c] = X[c].map(lambda v: str(v) if pd.notna(v) else np.nan)
+    return X
+
+def _preprocessor(numerical, categorical):
+    steps = []
+    if numerical:
+        steps.append(("num", Pipeline([("impute", SimpleImputer(strategy="median", keep_empty_features=True)),
+                                       ("scale", StandardScaler())]), numerical))
+    if categorical:
+        steps.append(("cat", Pipeline([("impute", SimpleImputer(strategy="constant", fill_value="__missing__", keep_empty_features=True)),
+                                       ("onehot", OneHotEncoder(handle_unknown="ignore", max_categories=32, sparse_output=False))]), categorical))
+    return ColumnTransformer(steps, remainder="drop")
+
+def _metrics(y, pred, classification):
+    if classification:
+        return {"accuracy": float(accuracy_score(y, pred)), "f1_score": float(f1_score(y, pred, average="weighted", zero_division=0)),
+                "precision": float(precision_score(y, pred, average="weighted", zero_division=0)),
+                "recall": float(recall_score(y, pred, average="weighted", zero_division=0))}
+    return {"mse": float(mean_squared_error(y, pred)), "r2_score": float(r2_score(y, pred)), "mae": float(mean_absolute_error(y, pred))}
+
+def train_automl(filepath: str, file_type: str, target_column: str, task_type: str,
+                 features: list[str], split_ratio: float = 0.2, selected_model: str = "auto",
+                 owner_id: int | None = None, file_id: int | None = None) -> dict:
+    def fail(message):
+        return {"success": False, "error": message}
+    if task_type not in {"classification", "regression", "clustering"}:
+        return fail("Unsupported model task")
+    if not features or len(features) > 50 or len(set(features)) != len(features):
+        return fail("Select 1–50 distinct features")
+    if task_type != "clustering" and target_column in features:
+        return fail("The target cannot also be a feature")
+    try:
+        df = load_file(filepath, file_type)
+    except Exception:
+        return fail("Unable to read training data")
+    columns = features + ([target_column] if task_type != "clustering" else [])
+    if any(c not in df.columns for c in columns):
+        return fail("Unknown feature or target column")
+    if len(df) > 50000:
+        return fail("Local training supports up to 50,000 rows")
+
+    # Deduplicate before splitting so exact repeated observations cannot cross the holdout.
+    data = df[columns].drop_duplicates().reset_index(drop=True)
+    if task_type != "clustering":
+        data = data.dropna(subset=[target_column])
+        if task_type == "regression":
+            data[target_column] = pd.to_numeric(data[target_column], errors="coerce").replace([np.inf, -np.inf], np.nan)
+            data = data.dropna(subset=[target_column])
+    if len(data) < 10:
+        return fail("At least 10 usable distinct rows are required")
+
+    numerical = [c for c in features if pd.api.types.is_numeric_dtype(data[c])]
+    categorical = [c for c in features if c not in numerical]
+    X = _normalize(data[features], numerical, categorical)
+    preprocess = _preprocessor(numerical, categorical)
+    info = {"features": features, "numerical": numerical, "categorical": categorical,
+            "task_type": task_type, "file_id": file_id}
+
     if task_type == "clustering":
-        k_values = [2, 3, 4, 5]
-        for k in k_values:
-            km = KMeans(n_clusters=k, random_state=42, n_init=10)
-            km.fit(X)
-            inertia = float(km.inertia_)
-            model_comparison.append({
-                "model_name": f"K-Means (k={k})",
-                "inertia": inertia,
-                "score_label": "Inertia",
-                "score_value": inertia
-            })
-            if inertia < best_score:
-                best_score = inertia
-                best_model = f"K-Means (k={k})"
-                best_model_obj = km
-                
-        # Generate cluster labels for the dataset
-        cluster_labels = best_model_obj.predict(X).tolist()
-        model_id = f"model_cluster_{os.path.basename(filepath)}"
-        model_path = os.path.join(MODEL_DIR, f"{model_id}.joblib")
-        
-        # Save model pack
-        joblib.dump({
-            "model": best_model_obj,
-            "scaler": scaler,
-            "encoders": encoders,
-            "features": features,
-            "task_type": task_type
-        }, model_path)
-        
-        return {
-            "success": True,
-            "task_type": task_type,
-            "best_model": best_model,
-            "model_id": model_id,
-            "metrics": model_comparison,
-            "cluster_labels": cluster_labels,
-            "row_count": len(df_ml)
-        }
-        
-    # --- CLASSIFICATION & REGRESSION ---
-    y_df = df_ml[target_column]
-    is_classification = (task_type == "classification")
-    
-    # For classification, encode target if it's categorical
-    target_encoder = None
-    if is_classification:
-        if not pd.api.types.is_numeric_dtype(y_df):
-            target_encoder = LabelEncoder()
-            y = target_encoder.fit_transform(y_df.astype(str))
-        else:
-            y = y_df.values
-    else:
-        y = y_df.values
-        
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=split_ratio, random_state=42)
+        transformed = preprocess.fit_transform(X)
+        metrics, best, best_score, best_model = [], None, -np.inf, None
+        for k in range(2, min(5, len(data)-1) + 1):
+            candidate = KMeans(n_clusters=k, random_state=42, n_init=10)
+            labels = candidate.fit_predict(transformed)
+            if not 2 <= len(set(labels)) < len(labels):
+                continue
+            score = float(silhouette_score(transformed, labels, sample_size=min(2000,len(labels)), random_state=42))
+            name = f"K-Means (k={k})"
+            metrics.append({"model_name": name, "silhouette": score, "inertia": float(candidate.inertia_),
+                            "score_label": "Silhouette", "score_value": score})
+            if score > best_score:
+                best, best_score, best_model = name, score, candidate
+        if best_model is None:
+            return fail("Clustering requires distinct observations")
+        model = Pipeline([("preprocess", preprocess), ("estimator", best_model)])
+        mid = _save({**info, "model": model}, owner_id)
+        return {"success": True, "task_type": task_type, "best_model": best, "model_id": mid,
+                "metrics": metrics, "cluster_labels": best_model.predict(transformed).tolist(),
+                "row_count": len(data), "evaluation": {"method": "silhouette on fitted sample (exploratory)"}}
 
-    # Define candidate models
-    candidates = {}
-    if is_classification:
-        candidates["logistic_regression"] = LogisticRegression(random_state=42, max_iter=1000)
-        candidates["random_forest"] = RandomForestClassifier(n_estimators=100, random_state=42)
-        candidates["gradient_boosting"] = GradientBoostingClassifier(random_state=42)
+    if not 0.1 <= split_ratio <= 0.4:
+        return fail("Holdout ratio must be between 0.1 and 0.4")
+    classification = task_type == "classification"
+    y = data[target_column].astype(str) if classification else data[target_column]
+    if classification and (y.nunique() < 2 or y.value_counts().min() < 3):
+        return fail("Each class needs at least three distinct labeled rows")
+    try:
+        X_train, X_test, y_train_raw, y_test_raw = train_test_split(
+            X, y, test_size=split_ratio, random_state=42, stratify=y if classification else None)
+    except ValueError:
+        return fail("The data is too small for this holdout ratio and class distribution")
+    if len(X_test) < 2 or len(X_train) < 6:
+        return fail("Not enough rows for model selection and held-out evaluation")
+    encoder = None
+    if classification:
+        encoder = LabelEncoder().fit(y_train_raw)
+        if set(y_test_raw) - set(encoder.classes_) or set(y) - set(y_test_raw):
+            return fail("Choose a larger holdout so every class is represented")
+        y_train, y_test = encoder.transform(y_train_raw), encoder.transform(y_test_raw)
+        folds = min(3, int(pd.Series(y_train).value_counts().min()))
+        if folds < 2:
+            return fail("Not enough training examples per class for validation")
+        cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=42)
+        candidates = {"logistic_regression": LogisticRegression(random_state=42, max_iter=1000),
+                      "random_forest": RandomForestClassifier(n_estimators=100, random_state=42,n_jobs=1),
+                      "gradient_boosting": GradientBoostingClassifier(random_state=42)}
         if XGB_AVAILABLE:
-            candidates["xgboost"] = xgb.XGBClassifier(random_state=42, eval_metric="logloss")
+            candidates["xgboost"] = xgb.XGBClassifier(random_state=42, eval_metric="logloss", n_jobs=1)
+        scoring = {"accuracy": "accuracy", "f1_score": make_scorer(f1_score,average="weighted",zero_division=0),
+                   "precision": make_scorer(precision_score,average="weighted",zero_division=0),
+                   "recall": make_scorer(recall_score,average="weighted",zero_division=0)}
+        rank_key = "f1_score"
     else:
-        candidates["linear_regression"] = LinearRegression()
-        candidates["random_forest"] = RandomForestRegressor(n_estimators=100, random_state=42)
-        candidates["gradient_boosting"] = GradientBoostingRegressor(random_state=42)
+        y_train, y_test = y_train_raw.to_numpy(), y_test_raw.to_numpy()
+        folds = min(3, len(X_train)//2)
+        cv = KFold(n_splits=folds, shuffle=True, random_state=42)
+        candidates = {"linear_regression": LinearRegression(), "random_forest": RandomForestRegressor(n_estimators=100,random_state=42,n_jobs=1),
+                      "gradient_boosting": GradientBoostingRegressor(random_state=42)}
         if XGB_AVAILABLE:
-            candidates["xgboost"] = xgb.XGBRegressor(random_state=42)
-
-    # Filter by selected model if specified
-    if selected_model != "auto" and selected_model in candidates:
+            candidates["xgboost"] = xgb.XGBRegressor(random_state=42,n_jobs=1)
+        scoring = {"r2_score": "r2", "mse": "neg_mean_squared_error", "mae": "neg_mean_absolute_error"}
+        rank_key = "mae"
+    if selected_model != "auto":
+        if selected_model not in candidates:
+            return fail("Unknown model selection")
         candidates = {selected_model: candidates[selected_model]}
 
-    # Train and evaluate each candidate
-    for name, model in candidates.items():
+    # Every fold independently fits the imputer/encoder/scaler; holdout is never scored for candidates.
+    comparison, failed, best_name, best_score, best_pipeline = [], [], None, -np.inf, None
+    for name, estimator in candidates.items():
+        pipeline = Pipeline([("preprocess", clone(preprocess)), ("estimator", estimator)])
         try:
-            model.fit(X_train, y_train)
-            preds = model.predict(X_test)
-            
-            if is_classification:
-                acc = float(accuracy_score(y_test, preds))
-                f1 = float(f1_score(y_test, preds, average="weighted"))
-                prec = float(precision_score(y_test, preds, average="weighted", zero_division=0))
-                rec = float(recall_score(y_test, preds, average="weighted", zero_division=0))
-                
-                model_comparison.append({
-                    "model_name": name,
-                    "accuracy": acc,
-                    "f1_score": f1,
-                    "precision": prec,
-                    "recall": rec,
-                    "score_label": "Accuracy",
-                    "score_value": acc
-                })
-                
-                # We rank classification by Accuracy
-                if acc > best_score:
-                    best_score = acc
-                    best_model = name
-                    best_model_obj = model
-            else:
-                mse = float(mean_squared_error(y_test, preds))
-                r2 = float(r2_score(y_test, preds))
-                mae = float(mean_absolute_error(y_test, preds))
-                
-                model_comparison.append({
-                    "model_name": name,
-                    "mse": mse,
-                    "r2_score": r2,
-                    "mae": mae,
-                    "score_label": "R2 Score",
-                    "score_value": r2
-                })
-                
-                # We rank regression by R2 Score (higher is better, cap negative ones)
-                if r2 > best_score:
-                    best_score = r2
-                    best_model = name
-                    best_model_obj = model
-        except Exception as e:
-            pass
+            scores = cross_validate(pipeline, X_train, y_train, cv=cv, scoring=scoring, error_score="raise", n_jobs=1)
+            values = {key: float(np.mean(scores["test_"+key])) for key in scoring}
+            if not all(np.isfinite(v) for v in values.values()):
+                raise ValueError("Nonfinite score")
+            if not classification:
+                values["mse"], values["mae"] = -values["mse"], -values["mae"]
+            rank = values[rank_key] if classification else -values[rank_key]
+            comparison.append({"model_name": name, **values, "score_label": "CV weighted F1" if classification else "CV MAE",
+                               "score_value": values[rank_key]})
+            if rank > best_score:
+                best_name, best_score, best_pipeline = name, rank, pipeline
+        except Exception:
+            failed.append(name)
+    if best_pipeline is None:
+        return fail("No candidate could be validated with this dataset")
+    best_pipeline.fit(X_train, y_train)
+    preds = best_pipeline.predict(X_test)
+    holdout = _metrics(y_test, preds, classification)
+    if not all(np.isfinite(v) for v in holdout.values()):
+        return fail("Holdout metrics are undefined for the supplied data")
+    model_id = _save({**info, "model": best_pipeline, "target_encoder": encoder}, owner_id)
 
-    if not best_model_obj:
-        return {"success": False, "error": "All model training runs failed. Please check feature columns."}
-
-    # Save best model details
-    model_id = f"model_{task_type}_{target_column}_{os.path.basename(filepath)}"
-    model_path = os.path.join(MODEL_DIR, f"{model_id}.joblib")
-    
-    joblib.dump({
-        "model": best_model_obj,
-        "scaler": scaler,
-        "encoders": encoders,
-        "target_encoder": target_encoder,
-        "features": features,
-        "target_column": target_column,
-        "task_type": task_type,
-        "is_classification": is_classification
-    }, model_path)
-
-    # Generate some prediction comparisons
-    test_indices = min(10, len(X_test))
     sample_inputs = []
-    
-    # Invert scaling and encoding to show human-readable test samples
-    X_test_inv = scaler.inverse_transform(X_test[:test_indices])
-    test_preds = best_model_obj.predict(X_test[:test_indices])
-    
-    # Decode predictions if classification
-    if is_classification and target_encoder:
-        decoded_preds = target_encoder.inverse_transform(test_preds)
-        decoded_actual = target_encoder.inverse_transform(y_test[:test_indices])
-    else:
-        decoded_preds = test_preds.tolist()
-        decoded_actual = y_test[:test_indices].tolist()
+    actual, predicted = (encoder.inverse_transform(y_test), encoder.inverse_transform(preds.astype(int))) if classification else (y_test, preds)
+    for idx, (_, row) in enumerate(X_test.head(10).iterrows()):
+        item = {k: None if pd.isna(v) else v.item() if hasattr(v,"item") else v for k,v in row.items()}
+        item["Actual"] = actual[idx].item() if hasattr(actual[idx],"item") else actual[idx]
+        item["Predicted"] = predicted[idx].item() if hasattr(predicted[idx],"item") else predicted[idx]
+        sample_inputs.append(item)
+    return {"success": True, "task_type": task_type, "best_model": best_name, "model_id": model_id,
+            "metrics": comparison, "holdout_metrics": holdout, "sample_predictions": sample_inputs, "row_count":len(data),
+            "evaluation": {"method":"training-only cross-validation and untouched holdout", "folds":folds,
+                           "training_rows":len(X_train), "holdout_rows":len(X_test),
+                           "selection_metric":"weighted F1 (higher)" if classification else "MAE (lower)",
+                           "seed":42, "failed_candidates":failed}}
 
-    for idx in range(test_indices):
-        row_dict = {}
-        for f_idx, feat in enumerate(features):
-            val = X_test_inv[idx][f_idx]
-            # Decode if categorical
-            if feat in encoders:
-                try:
-                    val = encoders[feat].inverse_transform([int(round(val))])[0]
-                except Exception:
-                    pass
-            row_dict[feat] = val
-        row_dict["Actual"] = decoded_actual[idx]
-        row_dict["Predicted"] = decoded_preds[idx]
-        sample_inputs.append(row_dict)
-
-    return {
-        "success": True,
-        "task_type": task_type,
-        "best_model": best_model,
-        "model_id": model_id,
-        "metrics": model_comparison,
-        "sample_predictions": sample_inputs,
-        "row_count": len(df_ml)
-    }
-
-def run_predictions(model_id: str, input_data: dict) -> dict:
-    model_path = os.path.join(MODEL_DIR, f"{model_id}.joblib")
-    if not os.path.exists(model_path):
-        return {"success": False, "error": f"Model file not found: {model_id}"}
-        
-    model_pack = joblib.load(model_path)
-    
-    model = model_pack["model"]
-    scaler = model_pack["scaler"]
-    encoders = model_pack["encoders"]
-    target_encoder = model_pack.get("target_encoder")
-    features = model_pack["features"]
-    task_type = model_pack["task_type"]
-    
-    # Prepare input vector
-    input_row = []
-    for feat in features:
-        val = input_data.get(feat, 0)
-        if feat in encoders:
-            try:
-                # Convert categorical string input to label code
-                val_encoded = encoders[feat].transform([str(val)])[0]
-                input_row.append(val_encoded)
-            except Exception:
-                # Fallback to default index if input value is novel
-                input_row.append(0)
-        else:
-            try:
-                input_row.append(float(val))
-            except ValueError:
-                input_row.append(0.0)
-                
-    # Scale input row
-    input_scaled = scaler.transform([input_row])
-    
-    # Run prediction
-    pred = model.predict(input_scaled)[0]
-    
+def run_predictions(model_id: str, input_data: dict, owner_id: int | None = None, file_id: int | None = None) -> dict:
     try:
-        if task_type == "classification" and target_encoder:
-            pred_label = str(target_encoder.inverse_transform([int(pred)])[0])
-        elif task_type == "classification":
-            # Numeric classification target (0/1 etc.) - no encoder needed
-            pred_label = str(int(pred))
+        pack = joblib.load(model_path(model_id, owner_id))
+        if file_id is not None and pack.get("file_id") != file_id:
+            return {"success":False,"error":"Model not found for this dataset"}
+        features = pack["features"]
+        if set(input_data) != set(features):
+            return {"success": False, "error": "Provide exactly the trained features"}
+        for c in pack["numerical"]:
+            if not np.isfinite(float(input_data[c])):
+                raise ValueError("Invalid number")
+        X = _normalize(pd.DataFrame([input_data],columns=features), pack["numerical"],pack["categorical"])
+        pred = pack["model"].predict(X)[0]
+        if pack.get("target_encoder") is not None:
+            result = str(pack["target_encoder"].inverse_transform([int(pred)])[0])
         else:
-            # Regression
-            pred_label = round(float(pred), 4)
-    except Exception as e:
-        pred_label = str(pred)
-        
-    return {
-        "success": True,
-        "prediction": pred_label,
-        "model_id": model_id
-    }
+            result = float(pred)
+        return {"success":True, "prediction":result,"model_id":model_id}
+    except (FileNotFoundError, ValueError, TypeError, KeyError):
+        return {"success":False,"error":"Model not found or invalid prediction inputs"}
+    except Exception:
+        return {"success":False,"error":"Prediction failed"}
 
 def run_forecasting(filepath: str, file_type: str, date_column: str, value_column: str, periods: int = 12) -> dict:
     df = load_file(filepath, file_type)
     
+    if date_column not in df or value_column not in df or date_column == value_column or not 1 <= periods <= 36:
+        return {"success": False, "error": "Invalid forecast settings."}
+    df[value_column] = pd.to_numeric(df[value_column], errors="coerce")
     # Prepare forecasting columns
     df[date_column] = pd.to_datetime(df[date_column], errors="coerce")
     df = df.dropna(subset=[date_column, value_column]).sort_values(date_column)
@@ -319,7 +262,10 @@ def run_forecasting(filepath: str, file_type: str, date_column: str, value_colum
     # Implement a lightweight Triple Exponential Smoothing (Holt-Winters) or Linear Regression forecast
     # Let's use simple rolling trend projection (linear fit of last N months) which is very clean and runs on any python install
     n_points = len(values)
-    x = np.arange(n_points)
+    if n_points < 3:
+        return {"success": False, "error": "At least three distinct months are required."}
+    first = dates[0]
+    x = np.array([(d.year - first.year) * 12 + d.month - first.month for d in dates])
     slope, intercept = np.polyfit(x, values, 1)
     
     # Forecast future values
@@ -332,10 +278,7 @@ def run_forecasting(filepath: str, file_type: str, date_column: str, value_colum
         next_date = last_date + pd.DateOffset(months=i)
         future_dates.append(next_date)
         # Linear projection
-        proj_val = intercept + slope * (n_points + i - 1)
-        # Prevent forecasting negative values if original are all positive
-        if min(values) >= 0:
-            proj_val = max(0.0, proj_val)
+        proj_val = intercept + slope * (x[-1] + i)
         future_values.append(float(proj_val))
         
     # Format response for Recharts
@@ -349,39 +292,34 @@ def run_forecasting(filepath: str, file_type: str, date_column: str, value_colum
         "success": True,
         "data": all_data,
         "historical_count": len(historical_chart),
-        "forecast_count": len(forecast_chart)
+        "forecast_count": len(forecast_chart),
+        "method": "monthly linear trend; exploratory, not validated"
     }
 
-def get_model_insights(model_path: str) -> dict:
-    if not os.path.exists(model_path):
-        return {"error": "Model file not found"}
+def get_model_insights(model_id: str, owner_id: int | None = None) -> dict:
     try:
-        pack = joblib.load(model_path)
-        model = pack["model"]
-        features = pack["features"]
-        task_type = pack["task_type"]
-        
-        feature_importance = {}
-        if hasattr(model, "feature_importances_"):
-            importances = model.feature_importances_.tolist()
-            feature_importance = dict(zip(features, importances))
-        elif hasattr(model, "coef_"):
-            coefs = model.coef_
-            if len(coefs.shape) > 1:
-                coefs = np.mean(np.abs(coefs), axis=0)
-            coefs = coefs.tolist()
-            feature_importance = dict(zip(features, coefs))
-            
-        sorted_importance = sorted(feature_importance.items(), key=lambda x: abs(x[1]), reverse=True)
-        
-        return {
-            "algorithm": type(model).__name__,
-            "features": features,
-            "task_type": task_type,
-            "feature_importance": sorted_importance[:10]
-        }
-    except Exception as e:
-        return {"error": f"Failed to inspect model: {str(e)}"}
+        pack = joblib.load(model_path(model_id, owner_id))
+        estimator = pack["model"]
+        if isinstance(estimator, Pipeline):
+            names = estimator.named_steps["preprocess"].get_feature_names_out()
+            fitted = estimator.named_steps["estimator"]
+        else:
+            names, fitted = pack["features"], estimator
+        importance = {}
+        if hasattr(fitted, "feature_importances_"):
+            importance = dict(zip(names, fitted.feature_importances_.tolist()))
+        elif hasattr(fitted, "coef_"):
+            values = np.asarray(fitted.coef_)
+            if values.ndim > 1:
+                values = np.mean(np.abs(values), axis=0)
+            importance = dict(zip(names, values.tolist()))
+        return {"algorithm": type(fitted).__name__, "features": pack["features"],
+                "task_type": pack["task_type"], "feature_importance": sorted(
+                    importance.items(), key=lambda pair: abs(pair[1]), reverse=True)[:10]}
+    except (FileNotFoundError, ValueError):
+        return {"error": "Model not found"}
+    except Exception:
+        return {"error": "Unable to inspect model"}
 
 def explain_trained_model(insights: dict, api_keys: dict) -> str:
     gemini_key = api_keys.get("gemini_api_key")
@@ -411,13 +349,13 @@ Please explain:
     try:
         import httpx
         if gemini_key:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
             payload = {
                 "contents": [{
                     "parts": [{"text": prompt}]
                 }]
             }
-            res = httpx.post(url, json=payload, timeout=25.0)
+            res = httpx.post(url, headers={"x-goog-api-key": gemini_key}, json=payload, timeout=25.0)
             if res.status_code == 200:
                 return res.json()["candidates"][0]["content"]["parts"][0]["text"]
         if effective_openai_key:
@@ -435,6 +373,6 @@ Please explain:
             if res.status_code == 200:
                 return res.json()["choices"][0]["message"]["content"]
     except Exception as e:
-        return f"AI explanation connection error: {str(e)}"
+        return "AI explanation connection error."
         
     return "AI explanation requires a Gemini or OpenAI/AIML API Key."

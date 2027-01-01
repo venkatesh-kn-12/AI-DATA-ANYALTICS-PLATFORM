@@ -1,4 +1,6 @@
 import os
+from uuid import uuid4
+from xml.sax.saxutils import escape
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
@@ -8,10 +10,8 @@ REPORT_DIR = "reports"
 os.makedirs(REPORT_DIR, exist_ok=True)
 
 def generate_pdf_report(title: str, file_details: dict, insights: list[str], summary_stats: dict) -> str:
-    filename = f"report_{file_details.get('id', 'temp')}_{int(colors.HexColor('#000000').red * 1000)}.pdf"
-    # Make a clean filename
     import time
-    filename = f"report_{file_details.get('id', 'temp')}_{int(time.time())}.pdf"
+    filename = f"report_{uuid4().hex}.pdf"
     filepath = os.path.join(REPORT_DIR, filename)
     
     doc = SimpleDocTemplate(filepath, pagesize=letter, rightMargin=54, leftMargin=54, topMargin=54, bottomMargin=54)
@@ -75,8 +75,8 @@ def generate_pdf_report(title: str, file_details: dict, insights: list[str], sum
     story = []
     
     # Header block
-    story.append(Paragraph(title, title_style))
-    story.append(Paragraph(f"Generated on: {time.strftime('%Y-%m-%d %H:%M:%S')} | Source Dataset: {file_details.get('filename')}", subtitle_style))
+    story.append(Paragraph(escape(title), title_style))
+    story.append(Paragraph(f"Generated on: {time.strftime('%Y-%m-%d %H:%M:%S')} | Source Dataset: {escape(str(file_details.get('filename')))}", subtitle_style))
     story.append(Spacer(1, 15))
     
     # Executive Summary / Insights Section
@@ -85,7 +85,7 @@ def generate_pdf_report(title: str, file_details: dict, insights: list[str], sum
     story.append(Spacer(1, 5))
     
     for ins in insights:
-        story.append(Paragraph(f"&bull; {ins}", bullet_style))
+        story.append(Paragraph(f"&bull; {escape(str(ins))}", bullet_style))
         
     story.append(Spacer(1, 20))
     
@@ -93,7 +93,7 @@ def generate_pdf_report(title: str, file_details: dict, insights: list[str], sum
     story.append(Paragraph("Dataset Characteristics", h1_style))
     meta_data = [
         [Paragraph("<b>Attribute</b>", body_style), Paragraph("<b>Value</b>", body_style)],
-        [Paragraph("File Name", body_style), Paragraph(file_details.get('filename', 'Unknown'), body_style)],
+        [Paragraph("File Name", body_style), Paragraph(escape(str(file_details.get('filename', 'Unknown'))), body_style)],
         [Paragraph("File Type", body_style), Paragraph(file_details.get('file_type', 'Unknown').upper(), body_style)],
         [Paragraph("Rows Cleaned", body_style), Paragraph(str(file_details.get('row_count', 'N/A')), body_style)]
     ]
@@ -127,7 +127,7 @@ def generate_pdf_report(title: str, file_details: dict, insights: list[str], sum
     for col, st in summary_stats.items():
         if st.get("type") == "numeric" and count_limit < 10:
             stats_data.append([
-                Paragraph(col, body_style),
+                Paragraph(escape(str(col)), body_style),
                 Paragraph(f"{st.get('mean', 0):.2f}", body_style),
                 Paragraph(f"{st.get('min', 0):.2f}", body_style),
                 Paragraph(f"{st.get('max', 0):.2f}", body_style),

@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -174,8 +175,8 @@ const DocAnalytics = () => {
 
   const fetchKeysStatus = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/auth/keys-status', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/auth/keys-status', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -189,15 +190,15 @@ const DocAnalytics = () => {
 
   const fetchPdfFiles = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/data/files', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/data/files', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
         const data = await res.json();
         const pdfs = data.filter(f => f.file_type === 'pdf');
         setPdfFiles(pdfs);
-        const storedActive = localStorage.getItem('activeFileId');
+        const storedActive = sessionStorage.getItem('activeFileId');
         const activeFileDetails = data.find(f => f.id === parseInt(storedActive));
         if (activeFileDetails?.file_type === 'pdf') {
           setSelectedFileId(storedActive);
@@ -219,8 +220,8 @@ const DocAnalytics = () => {
     setResults(null);
     setActiveTab('overview');
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/media/document/${fileId}/summarize`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/media/document/${fileId}/summarize`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!res.ok) {

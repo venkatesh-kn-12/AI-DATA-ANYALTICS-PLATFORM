@@ -6,7 +6,7 @@ A full-stack academic prototype for exploring tabular datasets, cleaning data, g
 
 Built with **React · FastAPI · pandas · scikit-learn · SQLite**.
 
-> Local, single-user demonstration only. It currently uses a shared guest session rather than enforced authentication. Use synthetic data and no real credentials; do not deploy publicly in its current state.
+> Local academic demonstration with account authentication and isolated datasets/models. Use synthetic data and keep it on localhost. This is not a production security certification or a validated ML product.
 
 ## What you can do
 
@@ -16,7 +16,9 @@ Built with **React · FastAPI · pandas · scikit-learn · SQLite**.
 | Clean | Missing value handling, duplicate removal, IQR clipping and type detection |
 | Explore | Summary statistics, correlations and suggested charts |
 | Export | Generate PDF analytics reports |
-| Experiment | Regression, classification, K-means and linear trend forecasting |
+| Experiment | Train/validation/holdout separation, regression, classification, silhouette-based K-means and exploratory forecasting |
+| Query | Deterministic local row counts, missing values and numeric aggregates |
+| Access | JWT login, role checks, account-scoped files/models and encrypted optional provider credentials |
 | Documents | PDF text extraction and summarization; optional provider-backed features |
 | Student tools | Resume keyword matching and an illustrative placement score, not a validated predictor |
 
@@ -33,7 +35,7 @@ flowchart LR
     UI[React + Recharts] --> API[FastAPI REST API]
     API --> Clean[Parsing and cleaning]
     Clean --> Stats[Statistics and charts]
-    Clean --> ML[Exploratory ML]
+    API --> ML[Raw dataset → CV pipeline → holdout]
     Stats --> PDF[PDF export]
     API --> DB[(SQLite + SQLAlchemy)]
     API --> FS[Local files]
@@ -59,6 +61,8 @@ Activate the environment: Windows PowerShell `.venv\Scripts\Activate.ps1`, or ma
 
 ```bash
 python -m pip install -r requirements.txt
+python -c "import secrets; print(secrets.token_hex(32))"
+# Copy .env.example to .env; paste generated value as SECRET_KEY.
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -70,7 +74,7 @@ npm ci
 npm run dev
 ```
 
-Open [the dashboard](http://localhost:5173) and [API docs](http://127.0.0.1:8000/docs). The local demo uses SQLite and does not need any paid provider. Optional environment settings are documented in [backend/.env.example](backend/.env.example); leave provider keys unset.
+Open [the dashboard](http://localhost:5173) and [API docs](http://127.0.0.1:8000/docs). Register a Regular or Student account and sign in. The local demo uses SQLite and needs no paid provider. Optional encrypted provider configuration is documented in [backend/.env.example](backend/.env.example); leave provider keys unset for a fully local demo. For an older guest-demo checkout, use a fresh local database path and retain the old database separately; legacy guest access and plaintext provider credentials are deliberately not used.
 
 ## Try the demo
 
@@ -95,8 +99,18 @@ examples/          Synthetic inputs for local exploration
 
 ## Quality and limitations
 
-- Local guest mode, not a secure multi-user service; real authentication and isolation are future work.
-- Experimental ML results are not validated performance claims. Model evaluation needs a leakage-free split and an independent holdout.
-- The student placement score is a rule-based heuristic. No real placement outcomes or accuracy claims are made.
-- Five isolated backend tests passed on January 1, 2027 (health, cleaning, AutoML smoke, metric integrity and upload-to-PDF workflow). The frontend production build succeeded; lint completed with warnings. No browser screenshot, hosted deployment, or model performance claim is made. See the [technical reference](docs/architecture.md) for details.
+- JWT sessions expire after 60 minutes by default, role checks run server-side, and test fixtures confirm cross-account file and model isolation. No arbitrary expression evaluation is used for dataset queries.
+- ML training starts from raw uploaded observations rather than globally imputed/clipped data. Every validation fold fits preprocessing independently; only the selected model is evaluated on the held-out set. Candidate scores and test scores are labeled separately. Small synthetic experiments are not evidence of real-world accuracy.
+- The student readiness score is a rule-based heuristic, not a probability or hiring decision.
+- For public deployment, add HTTPS, shared rate limiting and resource controls, managed secrets, persistent storage controls and an independent security review. See [technical reference](docs/architecture.md) for the remaining limitations.
 
+## Local verification
+
+Run the isolated backend test suite in a fresh Python process:
+
+```bash
+cd backend
+python -m unittest discover -s tests -p test_platform.py -v
+```
+
+**January 1, 2027:** 13 backend tests passed (including authentication, authorization, cross-user isolation, key encryption, throttling, safe query handling, CSV-to-PDF, ML preprocessing and holdout integrity). Frontend production build succeeded; lint completes with warnings. Provider requests and browser interactions were not verified against live services. No hosted deployment or performance claim is made.

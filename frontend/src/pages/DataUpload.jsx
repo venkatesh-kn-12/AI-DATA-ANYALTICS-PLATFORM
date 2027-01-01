@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect } from 'react';
 import { Upload, FileText, Trash2, CheckCircle, AlertCircle, FileSpreadsheet, FileJson, File, Image } from 'lucide-react';
 
@@ -13,7 +14,7 @@ const DataUpload = () => {
 
   useEffect(() => {
     fetchFiles();
-    const storedActive = localStorage.getItem('activeFileId');
+    const storedActive = sessionStorage.getItem('activeFileId');
     if (storedActive) {
       fetchActiveFileDetails(storedActive);
     }
@@ -21,8 +22,8 @@ const DataUpload = () => {
 
   const fetchFiles = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/data/files', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/data/files', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -36,8 +37,8 @@ const DataUpload = () => {
 
   const fetchActiveFileDetails = async (id) => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${id}`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${id}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -57,8 +58,8 @@ const DataUpload = () => {
   const fetchFilePreview = async (id) => {
     setPreviewLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${id}/preview`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${id}/preview`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -85,9 +86,9 @@ const DataUpload = () => {
     formData.append('file', file);
 
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('token');
       setProgress(40);
-      const res = await fetch('http://localhost:8000/api/v1/data/upload', {
+      const res = await apiFetch('/api/v1/data/upload', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` },
         body: formData
@@ -104,7 +105,7 @@ const DataUpload = () => {
       setSuccess(`File "${file.name}" uploaded successfully!`);
       
       // Auto-activate the newly uploaded file
-      localStorage.setItem('activeFileId', newFile.id);
+      sessionStorage.setItem('activeFileId', newFile.id);
       setActiveFile(newFile);
       
       if (newFile.file_type !== 'pdf' && newFile.file_type !== 'image') {
@@ -125,7 +126,7 @@ const DataUpload = () => {
   };
 
   const handleActivate = (file) => {
-    localStorage.setItem('activeFileId', file.id);
+    sessionStorage.setItem('activeFileId', file.id);
     setActiveFile(file);
     if (file.file_type !== 'pdf' && file.file_type !== 'image') {
       fetchFilePreview(file.id);
@@ -139,14 +140,14 @@ const DataUpload = () => {
     if (!window.confirm('Delete this file from your workspace?')) return;
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/data/files/${id}`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/data/files/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
         if (activeFile?.id === id) {
-          localStorage.removeItem('activeFileId');
+          sessionStorage.removeItem('activeFileId');
           setActiveFile(null);
           setPreviewData(null);
         }

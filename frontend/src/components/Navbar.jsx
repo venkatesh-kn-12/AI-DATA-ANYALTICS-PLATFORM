@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Sun, Moon } from 'lucide-react';
 
-const Navbar = ({ wsStatus }) => {
+const Navbar = () => {
   const location = useLocation();
   const [theme, setTheme] = useState('dark');
 

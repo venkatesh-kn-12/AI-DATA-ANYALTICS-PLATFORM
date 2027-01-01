@@ -1,3 +1,4 @@
+import { apiFetch } from '../lib/api';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Image as ImageIcon, Sparkles, Copy, AlertCircle, AlertTriangle, Cpu, HelpCircle } from 'lucide-react';
@@ -19,8 +20,8 @@ const ImageAnalytics = () => {
 
   const fetchKeysStatus = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/auth/keys-status', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/auth/keys-status', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -34,8 +35,8 @@ const ImageAnalytics = () => {
 
   const fetchImageFiles = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/api/v1/data/files', {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch('/api/v1/data/files', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -45,7 +46,7 @@ const ImageAnalytics = () => {
         setImageFiles(imgs);
         
         // Auto select active image if exists
-        const storedActive = localStorage.getItem('activeFileId');
+        const storedActive = sessionStorage.getItem('activeFileId');
         const activeFileDetails = data.find(f => f.id === parseInt(storedActive));
         if (activeFileDetails?.file_type === 'image') {
           setSelectedFileId(storedActive);
@@ -69,8 +70,8 @@ const ImageAnalytics = () => {
     setCopied(false);
 
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/v1/media/image/${fileId}/ocr`, {
+      const token = sessionStorage.getItem('token');
+      const res = await apiFetch(`/api/v1/media/image/${fileId}/ocr`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
 

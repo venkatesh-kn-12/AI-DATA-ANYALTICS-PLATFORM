@@ -40,8 +40,8 @@ Please analyze the resume and respond with ONLY a valid JSON object matching thi
         try:
             raw = ""
             if gemini_key:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
-                res = httpx.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25.0)
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+                res = httpx.post(url, headers={"x-goog-api-key": gemini_key}, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25.0)
                 if res.status_code == 200:
                     raw = res.json()["candidates"][0]["content"]["parts"][0]["text"]
             elif openai_key:

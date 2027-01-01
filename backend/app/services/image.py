@@ -41,4 +41,4 @@ def analyze_image_metadata(filepath: str, api_keys: dict = None) -> dict:
             )
         }
     except Exception as e:
-        return {"success": False, "error": f"Error opening image: {str(e)}"}
+        return {"success": False, "error": "Unable to read image"}

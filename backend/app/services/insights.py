@@ -28,8 +28,9 @@ def call_openai_llm(api_key: str, prompt: str, base_url: str = "https://api.open
     return ""
 
 def call_gemini_llm(api_key: str, prompt: str) -> str:
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
     headers = {
+        "x-goog-api-key": api_key,
         "Content-Type": "application/json"
     }
     payload = {

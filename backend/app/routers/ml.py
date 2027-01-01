@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app import models, schemas, auth
 from app.services import ml, student, document
+from app.services.storage import save_upload
 
 router = APIRouter(prefix="/ml", tags=["Machine Learning & Student Mode"])
 
@@ -20,7 +21,7 @@ def train_model(
     if not db_file:
         raise HTTPException(status_code=404, detail="File not found")
         
-    path = db_file.clean_filepath if db_file.clean_filepath else db_file.filepath
+    path = db_file.filepath
     
     res = ml.train_automl(
         filepath=path,
@@ -29,7 +30,8 @@ def train_model(
         task_type=options.task_type,
         features=options.features,
         split_ratio=options.split_ratio,
-        selected_model=options.model_name
+        selected_model=options.model_name,
+        owner_id=current_user.id, file_id=db_file.id
     )
     
     if not res.get("success", False):
@@ -44,7 +46,9 @@ def predict_data(
     current_user: models.User = Depends(auth.get_current_user),
     db: Session = Depends(get_db)
 ):
-    res = ml.run_predictions(options.model_id, options.input_data)
+    if not db.query(models.UploadedFile).filter_by(id=options.file_id, owner_id=current_user.id).first():
+        raise HTTPException(404, "Dataset not found")
+    res = ml.run_predictions(options.model_id, options.input_data, current_user.id, options.file_id)
     if not res.get("success", False):
         raise HTTPException(status_code=400, detail=res.get("error", "Prediction failed"))
     return res
@@ -88,7 +92,7 @@ def predict_placement(
     backlogs: int = Form(...),
     aptitude: float = Form(...),
     communication: float = Form(...),
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: models.User = Depends(auth.get_current_student),
     db: Session = Depends(get_db)
 ):
     res = student.predict_student_placement(
@@ -106,19 +110,10 @@ def predict_placement(
 def analyze_resume(
     file: UploadFile = File(...),
     target_role: str = Form("Software Engineer"),
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: models.User = Depends(auth.get_current_student),
     db: Session = Depends(get_db)
 ):
-    # Check if PDF
-    ext = os.path.splitext(file.filename)[1].lower()
-    if ext != ".pdf":
-        raise HTTPException(status_code=400, detail="Only PDF resumes are supported.")
-        
-    # Save file temporarily
-    temp_path = os.path.join("uploads", f"temp_resume_{current_user.id}_{file.filename}")
-    with open(temp_path, "wb") as buffer:
-        buffer.write(file.file.read())
-        
+    temp_path, _ = save_upload(file, current_user.id, {".pdf"})
     try:
         # Extract text using document service
         resume_text, _ = document.extract_pdf_text(temp_path)
@@ -141,7 +136,7 @@ def analyze_resume(
     except Exception as e:
         if os.path.exists(temp_path):
             os.remove(temp_path)
-        raise HTTPException(status_code=500, detail=f"Resume analysis failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Resume analysis failed")
 
 @router.post("/explain-model")
 def explain_model(
@@ -152,13 +147,9 @@ def explain_model(
     from app.routers.auth import get_user_api_keys
     api_keys = get_user_api_keys(db, current_user.id)
     
-    model_path = os.path.join(ml.MODEL_DIR, f"{options.model_id}.joblib")
-    if not os.path.exists(model_path):
-        raise HTTPException(status_code=404, detail="Model file not found.")
-        
-    insights = ml.get_model_insights(model_path)
+    insights = ml.get_model_insights(options.model_id, current_user.id)
     if "error" in insights:
-        raise HTTPException(status_code=400, detail=insights["error"])
+        raise HTTPException(status_code=404, detail=insights["error"])
         
     explanation = ml.explain_trained_model(insights, api_keys)
     return {"explanation": explanation}
