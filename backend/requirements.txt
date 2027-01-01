@@ -17,3 +17,6 @@ reportlab
 python-dotenv
 Pillow
 psutil
+httpx
+email-validator
+joblib

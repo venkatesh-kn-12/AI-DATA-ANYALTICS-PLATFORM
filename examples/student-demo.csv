@@ -1,0 +1,26 @@
+enrollment_date,student_name,gpa,projects_count,internships_count,backlogs,aptitude_score,communication_score,placement_status,study_hours,monthly_expenses
+2026-02-04,Demo Student 01,3.9,2,1,0,66,67,Placed,3,2573
+2026-03-07,Demo Student 02,3.7,3,2,0,77,74,Placed,4,2746
+2026-04-10,Demo Student 03,3.5,4,0,0,88,81,Not Placed,5,2919
+2026-05-13,Demo Student 04,3.3,5,1,1,59,88,Placed,6,3092
+2026-06-16,Demo Student 05,3.1,1,2,0,70,60,Placed,7,3265
+2026-01-19,Demo Student 06,2.9,2,0,0,81,67,Not Placed,8,3438
+2026-02-22,Demo Student 07,,3,1,0,92,74,Placed,9,3611
+2026-03-25,Demo Student 08,2.5,4,2,1,63,81,Placed,10,3784
+2026-04-01,Demo Student 09,2.3,5,0,0,74,88,Not Placed,2,3957
+2026-05-04,Demo Student 10,4.0,1,1,0,85,60,Placed,3,4130
+2026-06-07,Demo Student 11,3.8,2,2,0,56,67,Placed,4,4303
+2026-01-10,Demo Student 12,3.6,3,0,1,67,74,Not Placed,5,4476
+2026-02-13,Demo Student 13,3.4,4,1,0,78,81,Placed,6,
+2026-03-16,Demo Student 14,3.2,5,2,0,89,88,Placed,7,4822
+2026-04-19,Demo Student 15,3.0,1,0,0,60,60,Not Placed,8,4995
+2026-05-22,Demo Student 16,2.8,2,1,1,71,67,Placed,9,5168
+2026-06-25,Demo Student 17,2.6,3,2,0,82,74,Placed,10,5341
+2026-01-01,Demo Student 18,2.4,4,0,0,93,81,Not Placed,2,5514
+2026-02-04,Demo Student 19,2.2,5,1,0,64,88,Placed,3,5687
+2026-03-07,Demo Student 20,3.9,1,2,1,75,60,Placed,4,5860
+2026-04-10,Demo Student 21,3.7,2,0,0,86,67,Not Placed,5,6033
+2026-05-13,Demo Student 22,3.5,3,1,0,57,74,Placed,6,6206
+2026-06-16,Demo Student 23,3.3,4,2,0,68,81,Placed,7,6379
+2026-01-19,Demo Student 24,3.1,5,0,1,79,88,Not Placed,8,6552
+2026-01-19,Demo Student 06,2.9,2,0,0,81,67,Not Placed,8,3438

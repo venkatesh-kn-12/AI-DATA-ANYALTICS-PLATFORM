@@ -28,3 +28,23 @@ Thumbs.db
 # Application specific
 uploads/
 reports/
+
+# Local environment variants and credential files
+.env.*
+!.env.example
+
+# Generated ML outputs (regenerate locally)
+/models/
+/backend/models/
+*.joblib
+*.pkl
+*_cleaned.csv
+
+# Python tooling / tests
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local generated academic report
+/Project_Report.docx

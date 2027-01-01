@@ -1,77 +1,96 @@
 # AI Data Analytics Platform
 
-**From raw datasets to interpretable analysis** · Full-stack Python + React prototype
+**From raw data to interpretable analysis.**
 
-An interactive analytics workspace for exploring uploaded files, cleaning tabular data, generating summaries and charts, and experimenting with machine learning models.
+A full-stack academic prototype for exploring tabular datasets, cleaning data, generating statistics and visualizations, and experimenting with machine learning.
 
-![Sample analytics chart](sample_chart_image.png)
+Built with **React · FastAPI · pandas · scikit-learn · SQLite**.
 
-## Product workflow
+> Local, single-user demonstration only. It currently uses a shared guest session rather than enforced authentication. Use synthetic data and no real credentials; do not deploy publicly in its current state.
 
-1. Upload a CSV, Excel or JSON dataset and preview its contents.
-2. Inspect missing values, duplicates and column types; apply data-cleaning options.
-3. Explore statistics, correlations and suggested charts.
-4. Experiment with classification, regression, clustering or forecasting; export a report.
-5. Explore document and image analysis and optional AI assistance.
+## What you can do
+
+| Workflow | Capability |
+| --- | --- |
+| Upload | CSV, Excel and JSON previews |
+| Clean | Missing value handling, duplicate removal, IQR clipping and type detection |
+| Explore | Summary statistics, correlations and suggested charts |
+| Export | Generate PDF analytics reports |
+| Experiment | Regression, classification, K-means and linear trend forecasting |
+| Documents | PDF text extraction and summarization; optional provider-backed features |
+| Student tools | Resume keyword matching and an illustrative placement score, not a validated predictor |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  A[React dashboard] --> B[FastAPI REST endpoints]
-  B --> C[Parsing and cleaning]
-  C --> D[Statistics and visualizations]
-  C --> E[Scikit learn models]
-  B --> F[(SQLite via SQLAlchemy)]
-  D --> G[Report export]
-  E --> G
+    UI[React + Recharts] --> API[FastAPI REST API]
+    API --> Clean[Parsing and cleaning]
+    Clean --> Stats[Statistics and charts]
+    Clean --> ML[Exploratory ML]
+    Stats --> PDF[PDF export]
+    API --> DB[(SQLite + SQLAlchemy)]
+    API --> FS[Local files]
 ```
 
-| Layer | Technology |
-| --- | --- |
-| Frontend | React, Vite, Recharts, Tailwind CSS |
-| API and persistence | FastAPI, SQLAlchemy, SQLite |
-| Data and ML | pandas, NumPy, scikit-learn, XGBoost |
-| Documents and reports | pypdf, Pillow, ReportLab |
+## Quick start
 
-## Run locally
-
-Use a Python virtual environment and a supported Node.js version. Clone the repository first:
+Use Python 3.11 or 3.12 and Node.js compatible with the Vite version in the lockfile (Node 22.12+ or 24 LTS recommended). Clone the repository:
 
 ```bash
 git clone https://github.com/venkatesh-kn-12/AI-DATA-ANYALTICS-PLATFORM.git
 cd AI-DATA-ANYALTICS-PLATFORM
 ```
 
-**Backend** (terminal 1):
+**Backend** (terminal 1)
 
 ```bash
 cd backend
 python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
-python -m pip install -r requirements.txt httpx email-validator
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-**Frontend** (terminal 2, from the repo root):
+Activate the environment: Windows PowerShell `.venv\Scripts\Activate.ps1`, or macOS/Linux `source .venv/bin/activate`.
+
+```bash
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+**Frontend** (terminal 2, from repository root)
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open the Vite address (usually http://localhost:5173); FastAPI's interactive API documentation is at http://127.0.0.1:8000/docs. Configure your own API credentials only for optional provider features. Use non-sensitive sample files.
+Open [the dashboard](http://localhost:5173) and [API docs](http://127.0.0.1:8000/docs). The local demo uses SQLite and does not need any paid provider. Optional environment settings are documented in [backend/.env.example](backend/.env.example); leave provider keys unset.
 
-## Demo and source guide
+## Try the demo
 
-- [Sample student dataset](sample_student_data.csv)
-- [Backend analytics services](backend/app/services/)
-- [Frontend pages](frontend/src/pages/)
-- [Walkthrough guide](WALKTHROUGH_GUIDE.md)
-- [Project details](PROJECT_DETAILS.md)
+Upload [synthetic student records](examples/student-demo.csv), clean missing values and duplicates, explore the charts and export a report. Follow the [walkthrough](docs/demo.md). The [sample chart image](examples/sample-chart.png) is an image-analysis input, not an application screenshot.
 
-## Current scope
+## Project structure
 
-This is an academic analytics prototype, not a validated decision system. Report predictions as exploratory results with their evaluation setup and sample sizes; the experimental AutoML evaluation needs further holdout and leakage checks before production claims. The repository includes development tests, but no current test pass rate is asserted here.
+```text
+backend/
+  app/             API routers, schemas, database and analytics services
+  tests/           Local development tests
+  requirements.txt Python dependencies
+frontend/
+  src/             React pages, components and styles
+  package-lock.json Frontend lockfile
+docs/
+  academic/        Original academic report and generator (not runtime)
+  architecture.md  Technical architecture and current limitations
+  demo.md          Reproducible demo instructions
+examples/          Synthetic inputs for local exploration
+```
+
+## Quality and limitations
+
+- Local guest mode, not a secure multi-user service; real authentication and isolation are future work.
+- Experimental ML results are not validated performance claims. Model evaluation needs a leakage-free split, unmodified metrics and an independent holdout.
+- The student placement score is a rule-based heuristic. No real placement outcomes or accuracy claims are made.
+- The repository contains development tests, isolated to temporary paths. No fresh pass rate or hosted deployment is claimed. See the [technical reference](docs/architecture.md) for details.
+

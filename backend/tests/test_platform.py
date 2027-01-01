@@ -1,6 +1,9 @@
 import os
 import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import pandas as pd
 import numpy as np
 from fastapi.testclient import TestClient
@@ -8,14 +11,45 @@ from fastapi.testclient import TestClient
 # Adjust path to import backend modules
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.main import app
-from app.services import cleaning, ml
-
 class TestAnalyticsPlatform(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Run in a fresh process; never reuse an already initialized app/database.
+        if 'app.config' in sys.modules or 'app.database' in sys.modules:
+            raise RuntimeError('Run test_platform.py in a fresh Python process.')
+        workspace = TemporaryDirectory(prefix='analytics-test-')
+        cls.addClassCleanup(workspace.cleanup)
+        previous_cwd = os.getcwd()
+        os.chdir(workspace.name)
+        cls.addClassCleanup(os.chdir, previous_cwd)
+        env = patch.dict(os.environ, {
+            'DATABASE_URL': 'sqlite:///./test.db',
+            'UPLOAD_DIR': 'uploads',
+            'SECRET_KEY': 'local-test-only-' + os.urandom(24).hex(),
+            'OPENAI_API_KEY': '', 'GEMINI_API_KEY': '', 'AIMLAPI_KEY': '',
+        })
+        env.start()
+        cls.addClassCleanup(env.stop)
+        from app.main import app
+        from app.database import engine
+        from app.services import cleaning, ml
+        cls.addClassCleanup(engine.dispose)
+        cls.app = app
+        cls.cleaning = cleaning
+        cls.ml = ml
+
     def setUp(self):
-        self.client = TestClient(app)
+        self.client = TestClient(self.app)
+        self.addCleanup(self.client.close)
+        fixture = TemporaryDirectory(prefix='fixture-', dir=os.getcwd())
+        self.addCleanup(fixture.cleanup)
+        model_dir = Path(fixture.name) / 'models'
+        model_dir.mkdir()
+        override = patch.object(self.ml, 'MODEL_DIR', str(model_dir))
+        override.start()
+        self.addCleanup(override.stop)
         # Create a mock CSV dataset (15 rows to satisfy AutoML limits)
-        self.test_csv_path = "test_dataset.csv"
+        self.test_csv_path = str(Path(fixture.name) / "test_dataset.csv")
         df = pd.DataFrame({
             "Age": [25, 30, np.nan, 35, 40, 25, 45, 50, 150, 55, 30, 32, 28, 41, 48], 
             "Salary": [50000, 60000, 55000, 65000, 70000, 50000, 75000, 80000, 85000, 90000, 62000, 68000, 58000, 72000, 81000],
@@ -24,21 +58,6 @@ class TestAnalyticsPlatform(unittest.TestCase):
         })
         df.to_csv(self.test_csv_path, index=False)
 
-    def tearDown(self):
-        # Clean up temporary test files
-        if os.path.exists(self.test_csv_path):
-            os.remove(self.test_csv_path)
-        clean_path = "test_dataset_cleaned.csv"
-        if os.path.exists(clean_path):
-            os.remove(clean_path)
-        # Clean up joblib models if any
-        for f in os.listdir("."):
-            if f.endswith(".joblib") or f.startswith("model_"):
-                try:
-                    os.remove(f)
-                except Exception:
-                    pass
-
     def test_health_check(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
@@ -46,7 +65,7 @@ class TestAnalyticsPlatform(unittest.TestCase):
 
     def test_cleaning_service(self):
         # Test cleaning logic
-        report = cleaning.clean_dataset(
+        report = self.cleaning.clean_dataset(
             filepath=self.test_csv_path,
             file_type="csv",
             impute_method="mean",
@@ -65,7 +84,7 @@ class TestAnalyticsPlatform(unittest.TestCase):
 
     def test_automl_service(self):
         # Clean the dataset first to prepare valid ML features
-        report = cleaning.clean_dataset(
+        report = self.cleaning.clean_dataset(
             filepath=self.test_csv_path,
             file_type="csv",
             impute_method="mean",
@@ -75,7 +94,7 @@ class TestAnalyticsPlatform(unittest.TestCase):
         )
         
         # Train regression predicting Salary based on Age
-        res = ml.train_automl(
+        res = self.ml.train_automl(
             filepath=report["clean_filepath"],
             file_type="csv",
             target_column="Salary",
