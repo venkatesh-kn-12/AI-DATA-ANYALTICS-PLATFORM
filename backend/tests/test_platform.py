@@ -82,6 +82,44 @@ class TestAnalyticsPlatform(unittest.TestCase):
         df_after = pd.read_csv(report["clean_filepath"])
         self.assertLess(df_after["Age"].max(), 100)
 
+    def test_upload_to_report_workflow(self):
+        # Exercise the API with a synthetic dataset containing a missing value.
+        with open(self.test_csv_path, "rb") as dataset:
+            response = self.client.post(
+                "/api/v1/data/upload",
+                files={"file": ("demo.csv", dataset, "text/csv")},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        file_id = response.json()["id"]
+        base = f"/api/v1/data/files/{file_id}"
+        preview = self.client.get(f"{base}/preview")
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertIsNone(preview.json()["data"][2]["Age"])
+        cleaned = self.client.post("/api/v1/data/clean", json={
+            "file_id": file_id, "remove_duplicates": True,
+            "impute_method": "mean", "remove_outliers": False,
+        })
+        self.assertEqual(cleaned.status_code, 200, cleaned.text)
+        self.assertEqual(cleaned.json()["stats_after"]["rows"], 14)
+        self.assertEqual(cleaned.json()["stats_after"]["missing_cells"], 0)
+        for endpoint in ("analyze", "charts"):
+            result = self.client.get(f"{base}/{endpoint}")
+            self.assertEqual(result.status_code, 200, result.text)
+        report = self.client.post(f"{base}/report", json={"title": "Synthetic demo"})
+        self.assertEqual(report.status_code, 200)
+        self.assertTrue(report.content.startswith(b"%PDF"))
+
+    def test_perfect_regression_score_is_not_modified(self):
+        data = pd.DataFrame({"x": list(range(30)), "y": [3 * x + 8 for x in range(30)]})
+        data.to_csv(self.test_csv_path, index=False)
+        result = self.ml.train_automl(
+            filepath=self.test_csv_path, file_type="csv", target_column="y",
+            task_type="regression", features=["x"], split_ratio=0.2,
+            selected_model="linear_regression",
+        )
+        self.assertTrue(result["success"], result)
+        self.assertAlmostEqual(result["metrics"][0]["r2_score"], 1.0)
+
     def test_automl_service(self):
         # Clean the dataset first to prepare valid ML features
         report = self.cleaning.clean_dataset(

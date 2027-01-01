@@ -1,6 +1,7 @@
 import os
 import json
 import pandas as pd
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session

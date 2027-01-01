@@ -20,6 +20,12 @@ Built with **React · FastAPI · pandas · scikit-learn · SQLite**.
 | Documents | PDF text extraction and summarization; optional provider-backed features |
 | Student tools | Resume keyword matching and an illustrative placement score, not a validated predictor |
 
+## Verified demo output
+
+![Synthetic dataset cleaning and chart outputs](docs/assets/demo-results.svg)
+
+Rendered from actual local service results, not a UI screenshot. The synthetic example goes from 25 to 24 rows, two missing cells to zero, and one duplicate to zero.
+
 ## Architecture
 
 ```mermaid
@@ -90,7 +96,7 @@ examples/          Synthetic inputs for local exploration
 ## Quality and limitations
 
 - Local guest mode, not a secure multi-user service; real authentication and isolation are future work.
-- Experimental ML results are not validated performance claims. Model evaluation needs a leakage-free split, unmodified metrics and an independent holdout.
+- Experimental ML results are not validated performance claims. Model evaluation needs a leakage-free split and an independent holdout.
 - The student placement score is a rule-based heuristic. No real placement outcomes or accuracy claims are made.
-- The repository contains development tests, isolated to temporary paths. No fresh pass rate or hosted deployment is claimed. See the [technical reference](docs/architecture.md) for details.
+- Five isolated backend tests passed on January 1, 2027 (health, cleaning, AutoML smoke, metric integrity and upload-to-PDF workflow). The frontend production build succeeded; lint completed with warnings. No browser screenshot, hosted deployment, or model performance claim is made. See the [technical reference](docs/architecture.md) for details.
 

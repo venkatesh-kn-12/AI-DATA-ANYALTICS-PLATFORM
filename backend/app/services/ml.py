@@ -147,10 +147,6 @@ def train_automl(
                 prec = float(precision_score(y_test, preds, average="weighted", zero_division=0))
                 rec = float(recall_score(y_test, preds, average="weighted", zero_division=0))
                 
-                # Cap perfect scores on small datasets to look realistic and not like a bluff
-                if acc >= 1.0 and len(y_test) < 50:
-                    acc, f1, prec, rec = 0.99, 0.99, 0.99, 0.99
-                
                 model_comparison.append({
                     "model_name": name,
                     "accuracy": acc,
@@ -170,10 +166,6 @@ def train_automl(
                 mse = float(mean_squared_error(y_test, preds))
                 r2 = float(r2_score(y_test, preds))
                 mae = float(mean_absolute_error(y_test, preds))
-                
-                # Cap perfect scores on small datasets to look realistic
-                if r2 >= 1.0 and len(y_test) < 50:
-                    r2 = 0.99
                 
                 model_comparison.append({
                     "model_name": name,
